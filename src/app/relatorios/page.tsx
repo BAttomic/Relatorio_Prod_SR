@@ -81,16 +81,6 @@ export default function RelatoriosPage() {
       return n;
     });
   }
-  function selecionarUltimos(n: number) {
-    setSelecionados(new Set(mesesDisponiveis.slice(-n).map((m) => m.comp)));
-  }
-  function selecionarAno() {
-    const ano = anosPresentes[anosPresentes.length - 1];
-    setSelecionados(
-      new Set(mesesDisponiveis.filter((m) => m.ano === ano).map((m) => m.comp))
-    );
-  }
-
   const mesesSel = useMemo(
     () => mesesDisponiveis.filter((m) => selecionados.has(m.comp)),
     [mesesDisponiveis, selecionados]
@@ -265,29 +255,13 @@ export default function RelatoriosPage() {
 
         {/* Seletor de meses */}
         <div className="card p-4 mb-4">
-          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <div className="mb-3">
             <h2 className="font-semibold text-slate-700 text-lg">
               Meses incluídos na conta
             </h2>
-            <div className="flex flex-wrap gap-2">
-              <BotaoAtalho onClick={() => selecionarUltimos(3)}>
-                Trimestre
-              </BotaoAtalho>
-              <BotaoAtalho onClick={() => selecionarUltimos(6)}>
-                Semestre
-              </BotaoAtalho>
-              <BotaoAtalho onClick={selecionarAno}>Ano</BotaoAtalho>
-              <BotaoAtalho
-                onClick={() =>
-                  setSelecionados(new Set(mesesDisponiveis.map((m) => m.comp)))
-                }
-              >
-                Tudo
-              </BotaoAtalho>
-              <BotaoAtalho onClick={() => setSelecionados(new Set())}>
-                Limpar
-              </BotaoAtalho>
-            </div>
+            <p className="text-sm text-slate-400 mt-0.5">
+              Clique nos meses para incluir ou tirar da conta.
+            </p>
           </div>
           {anosPresentes.map((ano) => (
             <div key={ano} className="mb-2 last:mb-0">
@@ -452,6 +426,7 @@ export default function RelatoriosPage() {
                     porMes={calc.porMes}
                     nomeSup={nomeSup}
                     corSup={corSup}
+                    anosMultiplos={anosPresentes.length > 1}
                   />
                 </Secao>
               )}
@@ -508,23 +483,6 @@ export default function RelatoriosPage() {
 }
 
 /* ============================ Sub-componentes ============================ */
-
-function BotaoAtalho({
-  children,
-  onClick,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="rounded-lg px-3 py-1.5 text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200"
-    >
-      {children}
-    </button>
-  );
-}
 
 function Resumo({ rotulo, valor }: { rotulo: string; valor: string }) {
   return (
@@ -969,17 +927,18 @@ function EvolucaoSupervisores({
   porMes,
   nomeSup,
   corSup,
+  anosMultiplos,
 }: {
   chaves: string[];
   porMes: { info: MesInfo; porSup: Map<string, number>; total: number }[];
   nomeSup: (k: string) => string;
   corSup: (k: string) => string;
+  anosMultiplos: boolean;
 }) {
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {chaves.map((k) => {
         const valores = porMes.map((pm) => pm.porSup.get(k) ?? 0);
-        const max = Math.max(...valores, 1);
         return (
           <div key={k} className="print-avoid">
             <div className="flex items-center gap-2 mb-1">
@@ -995,36 +954,36 @@ function EvolucaoSupervisores({
                 {nomeSup(k)}
               </span>
             </div>
-            <div className="flex items-end gap-2 h-24">
-              {valores.map((v, i) => (
-                <div
-                  key={i}
-                  className="flex-1 flex flex-col justify-end items-center h-full"
-                  title={`${nomeMes(porMes[i].info.mes)}: ${formatNumero(v)}`}
-                >
-                  <div
-                    className="w-full rounded-t"
-                    style={{
-                      height: `${(v / max) * 100}%`,
-                      minHeight: "2px",
-                      backgroundColor: corSup(k),
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="flex gap-2 mt-1">
-              {valores.map((v, i) => (
-                <div key={i} className="flex-1 text-center">
-                  <div className="text-sm tabular-nums text-slate-600">
-                    {formatNumero(v)}
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    {nomeMesAbrev(porMes[i].info.mes)}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <table className="w-full text-base">
+              <thead>
+                <tr className="text-left text-slate-500 border-b border-slate-200">
+                  <th className="py-1.5">Mês</th>
+                  <th className="py-1.5 text-right w-32">Produção</th>
+                  <th className="py-1.5 text-right w-44">% vs mês anterior</th>
+                </tr>
+              </thead>
+              <tbody>
+                {porMes.map((pm, i) => (
+                  <tr key={pm.info.comp} className="border-b border-slate-100">
+                    <td className="py-1.5">
+                      {nomeMes(pm.info.mes).replace(/^./, (c) =>
+                        c.toUpperCase()
+                      )}
+                      {anosMultiplos ? ` / ${pm.info.ano}` : ""}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums font-semibold">
+                      {formatNumero(valores[i])}
+                    </td>
+                    <td className="py-1.5 text-right whitespace-nowrap">
+                      <Variacao
+                        atual={valores[i]}
+                        anterior={i > 0 ? valores[i - 1] : null}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         );
       })}
