@@ -12,15 +12,6 @@ export function formatPercent(n: number, casas = 1): string {
   }).format(n);
 }
 
-export function formatDataHora(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-  }).format(d);
-}
-
 /** Gera um id curto e único o suficiente para uso local. */
 export function gerarId(): string {
   return (

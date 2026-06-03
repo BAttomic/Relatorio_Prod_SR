@@ -49,40 +49,6 @@ export function StatCard({
   );
 }
 
-/** Barra horizontal proporcional — gráfico leve, sem dependências. */
-export function BarRow({
-  rotulo,
-  valor,
-  max,
-  cor,
-  sufixo,
-}: {
-  rotulo: React.ReactNode;
-  valor: number;
-  max: number;
-  cor: string;
-  sufixo?: string;
-}) {
-  const pct = max > 0 ? (valor / max) * 100 : 0;
-  return (
-    <div className="flex items-center gap-3 py-1.5">
-      <div className="w-48 shrink-0 truncate text-sm text-slate-600" title={typeof rotulo === "string" ? rotulo : undefined}>
-        {rotulo}
-      </div>
-      <div className="flex-1 h-5 rounded bg-slate-100 overflow-hidden">
-        <div
-          className="h-full rounded transition-all"
-          style={{ width: `${pct}%`, backgroundColor: cor }}
-        />
-      </div>
-      <div className="w-28 shrink-0 text-right text-sm font-semibold text-slate-700 tabular-nums">
-        {formatNumero(valor)}
-        {sufixo}
-      </div>
-    </div>
-  );
-}
-
 export function SupervisorBadge({
   supervisor,
 }: {

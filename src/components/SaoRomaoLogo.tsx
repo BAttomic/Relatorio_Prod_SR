@@ -3,7 +3,7 @@ export function SaoRomaoLogo({ className }: { className?: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/assets/sao-romao-logo.svg"
+      src="/assets/logo_sr.png"
       alt="Ferramentas São Romão"
       className={className}
     />

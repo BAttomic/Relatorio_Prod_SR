@@ -7,8 +7,7 @@ import { formatNumero } from "@/lib/format";
 import type { RelatorioImportado } from "@/lib/types";
 
 export default function ArquivosPage() {
-  const { relatorios, dir, pastaExiste, recarregarDados, carregado } =
-    useStore();
+  const { relatorios, pastaExiste, recarregarDados, carregado } = useStore();
   const [atualizando, setAtualizando] = useState(false);
   const [abrindo, setAbrindo] = useState(false);
 
@@ -59,26 +58,18 @@ export default function ArquivosPage() {
         }
       />
 
-      {/* Caminho da pasta */}
-      <div className="card p-4 mb-5">
-        <div className="text-xs font-medium uppercase tracking-wide text-slate-400 mb-1">
-          Pasta lida
+      {/* Aviso quando a pasta ainda não existe */}
+      {!pastaExiste && carregado && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 mb-5 text-base text-amber-800">
+          ⚠️ A pasta de relatórios ainda não existe. Clique em{" "}
+          <button onClick={abrirPasta} className="underline font-medium">
+            Abrir pasta
+          </button>{" "}
+          para criá-la, depois coloque os PDFs (
+          <span className="font-mono">PRODUÇÃO &lt;mês&gt; &lt;ano&gt;.pdf</span>)
+          e clique em Atualizar.
         </div>
-        <div className="font-mono text-sm text-slate-700 break-all">
-          {dir || "—"}
-        </div>
-        {!pastaExiste && carregado && (
-          <div className="mt-2 text-sm text-amber-700">
-            ⚠️ A pasta não existe. Clique em{" "}
-            <button onClick={abrirPasta} className="underline font-medium">
-              Abrir pasta
-            </button>{" "}
-            para criá-la e abri-la, depois coloque os PDFs (
-            <span className="font-mono">PRODUÇÃO &lt;mês&gt; &lt;ano&gt;.pdf</span>)
-            e clique em Atualizar.
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Resumo */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
@@ -99,7 +90,7 @@ export default function ArquivosPage() {
         <EmptyState
           icone="📁"
           titulo="Nenhum PDF na pasta"
-          descricao="Coloque os relatórios na pasta acima e clique em Atualizar."
+          descricao="Use o botão Abrir pasta, coloque os relatórios lá e clique em Atualizar."
         />
       ) : (
         <div className="space-y-3">

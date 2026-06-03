@@ -23,6 +23,10 @@ export default function ProdutosPage() {
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [supLote, setSupLote] = useState("");
+  const [ordenarPor, setOrdenarPor] = useState<"cod" | "produto" | "total">(
+    "cod"
+  );
+  const [direcao, setDirecao] = useState<"asc" | "desc">("asc");
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -37,6 +41,54 @@ export default function ProdutosPage() {
     });
   }, [produtosConhecidos, busca, filtro, mapa]);
 
+  const ordenados = useMemo(() => {
+    const dir = direcao === "asc" ? 1 : -1;
+    return [...filtrados].sort((a, b) => {
+      let r = 0;
+      if (ordenarPor === "cod")
+        r = a.cod.localeCompare(b.cod, "pt-BR", { numeric: true });
+      else if (ordenarPor === "produto")
+        r = a.produto.localeCompare(b.produto, "pt-BR");
+      else r = a.totalAcumulado - b.totalAcumulado;
+      return r * dir;
+    });
+  }, [filtrados, ordenarPor, direcao]);
+
+  function ordenar(campo: "cod" | "produto" | "total") {
+    if (ordenarPor === campo) {
+      setDirecao((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setOrdenarPor(campo);
+      setDirecao("asc");
+    }
+  }
+
+  function BotaoOrdenar({
+    campo,
+    rotulo,
+    alinhar = "left",
+  }: {
+    campo: "cod" | "produto" | "total";
+    rotulo: string;
+    alinhar?: "left" | "right";
+  }) {
+    const ativo = ordenarPor === campo;
+    return (
+      <button
+        onClick={() => ordenar(campo)}
+        className={`inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-700 ${
+          alinhar === "right" ? "flex-row-reverse" : ""
+        } ${ativo ? "text-brand-600" : "text-slate-500"}`}
+        title="Clique para ordenar"
+      >
+        <span>{rotulo}</span>
+        <span className="text-xs">
+          {ativo ? (direcao === "asc" ? "▲" : "▼") : "↕"}
+        </span>
+      </button>
+    );
+  }
+
   function toggleSel(cod: string) {
     setSelecionados((prev) => {
       const novo = new Set(prev);
@@ -47,7 +99,7 @@ export default function ProdutosPage() {
   }
 
   function toggleTodosVisiveis() {
-    const visiveis = filtrados.map((p) => p.cod);
+    const visiveis = ordenados.map((p) => p.cod);
     const todosSelecionados = visiveis.every((c) => selecionados.has(c));
     setSelecionados((prev) => {
       const novo = new Set(prev);
@@ -187,26 +239,36 @@ export default function ProdutosPage() {
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-100 text-slate-500 text-xs uppercase">
+            <thead className="bg-slate-100 text-slate-500 text-sm uppercase">
               <tr>
                 <th className="px-3 py-2.5 w-10 text-center">
                   <input
                     type="checkbox"
                     checked={
-                      filtrados.length > 0 &&
-                      filtrados.every((p) => selecionados.has(p.cod))
+                      ordenados.length > 0 &&
+                      ordenados.every((p) => selecionados.has(p.cod))
                     }
                     onChange={toggleTodosVisiveis}
                   />
                 </th>
-                <th className="text-left px-3 py-2.5 w-20">Cód.</th>
-                <th className="text-left px-3 py-2.5">Produto</th>
-                <th className="text-right px-3 py-2.5 w-32">Total produzido</th>
+                <th className="text-left px-3 py-2.5 w-24">
+                  <BotaoOrdenar campo="cod" rotulo="Cód." />
+                </th>
+                <th className="text-left px-3 py-2.5">
+                  <BotaoOrdenar campo="produto" rotulo="Produto" />
+                </th>
+                <th className="text-right px-3 py-2.5 w-40">
+                  <BotaoOrdenar
+                    campo="total"
+                    rotulo="Total produzido"
+                    alinhar="right"
+                  />
+                </th>
                 <th className="text-left px-3 py-2.5 w-56">Supervisor</th>
               </tr>
             </thead>
             <tbody>
-              {filtrados.map((p) => {
+              {ordenados.map((p) => {
                 const semSup = !mapa[p.cod];
                 return (
                   <tr
@@ -253,7 +315,7 @@ export default function ProdutosPage() {
                   </tr>
                 );
               })}
-              {filtrados.length === 0 && (
+              {ordenados.length === 0 && (
                 <tr>
                   <td
                     colSpan={5}
