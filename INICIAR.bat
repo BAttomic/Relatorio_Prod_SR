@@ -15,6 +15,22 @@ echo    Para DESLIGAR o programa: basta FECHAR esta janela.
 echo  ==========================================================
 echo.
 
+REM ===== 0) Verifica se esta rodando de dentro de um ZIP =====
+echo "%~dp0" | findstr /i "\\Temp\\" >nul
+if not errorlevel 1 (
+  echo  ATENCAO: Voce abriu este programa de dentro de um arquivo compactado!
+  echo.
+  echo  Isso nao funciona. Siga os passos abaixo:
+  echo.
+  echo    1. FECHE esta janela.
+  echo    2. Clique com o botao direito no arquivo ZIP.
+  echo    3. Escolha "Extrair tudo..." ou "Extract Here".
+  echo    4. Abra a PASTA extraida e execute o INICIAR.bat de la.
+  echo.
+  pause
+  exit /b 1
+)
+
 REM ===== 1) Garante o Node.js =====
 set "NEED_PATH="
 where node >nul 2>nul
@@ -49,16 +65,33 @@ if errorlevel 1 (
 )
 
 REM ===== 2) Instala os componentes do app (so na 1a vez ou se faltar algo) =====
-if not exist "node_modules\next\dist\bin\next" (
-  echo Instalando componentes ^(apenas na primeira vez, pode demorar^)...
-  call npm install --no-audit --no-fund
-  if errorlevel 1 goto :erro
+if exist "node_modules\next\dist\bin\next" goto :ja_instalado
+
+echo Instalando componentes ^(apenas na primeira vez, pode demorar^)...
+call npm install --no-audit --no-fund
+set "_npm_err=%ERRORLEVEL%"
+if %_npm_err% neq 0 (
+  echo.
+  echo  ERRO DE CONEXAO: O download dos componentes falhou.
+  echo  Limpando arquivos parciais para recomecar na proxima vez...
+  if exist "node_modules" rmdir /s /q "node_modules" 2>nul
+  echo.
+  echo  Verifique se voce esta conectado a internet e
+  echo  execute o programa de novo.
+  echo.
+  pause
+  exit /b 1
 )
-if not exist ".next" (
-  echo Preparando o aplicativo ^(apenas na primeira vez^)...
-  call npm run build
-  if errorlevel 1 goto :erro
-)
+
+:ja_instalado
+if exist ".next" goto :ja_compilado
+
+echo Preparando o aplicativo ^(apenas na primeira vez^)...
+call npm run build
+set "_build_err=%ERRORLEVEL%"
+if %_build_err% neq 0 goto :erro
+
+:ja_compilado
 
 REM ===== 3) Abre o navegador e sobe o servidor =====
 echo Abrindo o navegador em http://localhost:3000 ...
