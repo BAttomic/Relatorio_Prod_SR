@@ -6,6 +6,11 @@
   color-scheme: light;
 }
 
+/* Acessibilidade: fonte base maior — escala todo o app (tudo usa rem). */
+html {
+  font-size: 112.5%; /* 18px */
+}
+
 html,
 body {
   padding: 0;
@@ -33,7 +38,7 @@ body {
     @apply bg-white rounded-xl border border-slate-200 shadow-sm;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-base font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
     @apply btn bg-brand-600 text-white hover:bg-brand-700;
@@ -45,10 +50,10 @@ body {
     @apply btn bg-red-50 text-red-700 hover:bg-red-100;
   }
   .input {
-    @apply w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
+    @apply w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100;
   }
   .label {
-    @apply block text-sm font-medium text-slate-600 mb-1;
+    @apply block text-base font-medium text-slate-600 mb-1;
   }
 }
 
@@ -57,6 +62,10 @@ body {
   @page {
     size: A4;
     margin: 14mm;
+  }
+  /* Volta ao tamanho base de impressão para o relatório caber bem no A4. */
+  html {
+    font-size: 100% !important;
   }
   html,
   body {

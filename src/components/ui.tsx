@@ -15,9 +15,9 @@ export function PageHeader({
   return (
     <div className="flex items-start justify-between gap-4 mb-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-800">{titulo}</h1>
+        <h1 className="text-3xl font-bold text-slate-800">{titulo}</h1>
         {subtitulo && (
-          <p className="text-sm text-slate-500 mt-1">{subtitulo}</p>
+          <p className="text-base text-slate-500 mt-1">{subtitulo}</p>
         )}
       </div>
       {acoes && <div className="flex items-center gap-2">{acoes}</div>}
@@ -37,14 +37,14 @@ export function StatCard({
   hint?: string;
 }) {
   return (
-    <div className="card p-4">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
+    <div className="card p-5">
+      <div className="text-sm font-medium uppercase tracking-wide text-slate-400">
         {rotulo}
       </div>
-      <div className={`text-2xl font-bold mt-1 ${cor}`}>
+      <div className={`text-3xl font-bold mt-1 ${cor}`}>
         {typeof valor === "number" ? formatNumero(valor) : valor}
       </div>
-      {hint && <div className="text-xs text-slate-400 mt-1">{hint}</div>}
+      {hint && <div className="text-sm text-slate-400 mt-1">{hint}</div>}
     </div>
   );
 }
@@ -90,16 +90,16 @@ export function SupervisorBadge({
 }) {
   if (!supervisor) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 text-xs font-medium px-2.5 py-1">
-        <span className="w-2 h-2 rounded-full bg-red-500" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 text-sm font-medium px-3 py-1">
+        <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
         Sem supervisor
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium px-2.5 py-1">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 text-slate-700 text-sm font-medium px-3 py-1">
       <span
-        className="w-2 h-2 rounded-full"
+        className="w-2.5 h-2.5 rounded-full"
         style={{ backgroundColor: supervisor.cor }}
       />
       {supervisor.nome}
@@ -120,10 +120,10 @@ export function EmptyState({
 }) {
   return (
     <div className="card p-10 text-center">
-      <div className="text-4xl mb-3">{icone}</div>
-      <div className="text-lg font-semibold text-slate-700">{titulo}</div>
+      <div className="text-5xl mb-3">{icone}</div>
+      <div className="text-xl font-semibold text-slate-700">{titulo}</div>
       {descricao && (
-        <div className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+        <div className="text-base text-slate-500 mt-1 max-w-md mx-auto">
           {descricao}
         </div>
       )}

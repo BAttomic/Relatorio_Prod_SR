@@ -12,7 +12,6 @@ export default function HomePage() {
     produtosSemSupervisor,
     supervisores,
     mapa,
-    dir,
     carregado,
   } = useStore();
 
@@ -27,7 +26,7 @@ export default function HomePage() {
     <div>
       <PageHeader
         titulo="Início"
-        subtitulo="Tudo roda localmente. Os PDFs da pasta são a fonte de dados; supervisores e atribuições ficam salvos em arquivo."
+        subtitulo="Visão geral da produção."
         acoes={
           <Link href="/arquivos" className="btn-primary">
             📁 Ver arquivos
@@ -71,11 +70,11 @@ export default function HomePage() {
         <StatCard rotulo="Supervisores" valor={supervisores.length} />
       </div>
 
-      <div className="grid md:grid-cols-2 gap-4">
+      <div>
         {/* Resumo por supervisor */}
         <div className="card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-slate-800">Por supervisor</h2>
+            <h2 className="font-semibold text-slate-800 text-lg">Por supervisor</h2>
             <Link
               href="/relatorios"
               className="text-sm text-brand-600 hover:underline"
@@ -127,31 +126,6 @@ export default function HomePage() {
               )}
             </div>
           )}
-        </div>
-
-        {/* Onde os dados ficam */}
-        <div className="card p-5">
-          <h2 className="font-semibold text-slate-800 mb-3">Onde os dados ficam</h2>
-          <dl className="text-sm space-y-3">
-            <div>
-              <dt className="text-slate-400 text-xs uppercase tracking-wide">
-                Pasta dos PDFs (fonte)
-              </dt>
-              <dd className="font-mono text-slate-700 break-all">
-                {dir || "—"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-slate-400 text-xs uppercase tracking-wide">
-                Configurações (supervisores + atribuições)
-              </dt>
-              <dd className="font-mono text-slate-700">dados/config.json</dd>
-            </div>
-          </dl>
-          <p className="text-xs text-slate-400 mt-4">
-            Para adicionar um mês, basta colocar o PDF na pasta e clicar em
-            Atualizar na tela <Link href="/arquivos" className="underline">Arquivos</Link>.
-          </p>
         </div>
       </div>
     </div>
