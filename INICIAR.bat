@@ -72,8 +72,8 @@ call npm install --no-audit --no-fund
 set "_npm_err=%ERRORLEVEL%"
 if %_npm_err% neq 0 (
   echo.
-  echo  ERRO DE CONEXAO: O download dos componentes falhou.
-  echo  Limpando arquivos parciais para recomecar na proxima vez...
+  echo  ERRO: O download dos componentes falhou.
+  echo  Limpando arquivos parciais, aguarde...
   if exist "node_modules" rmdir /s /q "node_modules" 2>nul
   echo.
   echo  Verifique se voce esta conectado a internet e
@@ -84,16 +84,40 @@ if %_npm_err% neq 0 (
 )
 
 :ja_instalado
-if exist ".next" goto :ja_compilado
+
+REM ===== 3) Compila o app (so na 1a vez — BUILD_ID so existe apos build completo) =====
+if exist ".next\BUILD_ID" goto :ja_compilado
 
 echo Preparando o aplicativo ^(apenas na primeira vez^)...
+if exist ".next" rmdir /s /q ".next" 2>nul
 call npm run build
 set "_build_err=%ERRORLEVEL%"
-if %_build_err% neq 0 goto :erro
+if %_build_err% neq 0 (
+  if exist ".next" rmdir /s /q ".next" 2>nul
+  echo.
+  echo  Ocorreu um erro ao preparar o aplicativo.
+  echo  Tente executar o programa de novo.
+  echo  Se o erro persistir, entre em contato com o suporte.
+  echo.
+  pause
+  exit /b 1
+)
 
 :ja_compilado
 
-REM ===== 3) Abre o navegador e sobe o servidor =====
+REM ===== 4) Verifica se o programa ja esta rodando =====
+netstat -an 2>nul | findstr /i ":3000 " >nul
+if not errorlevel 1 (
+  echo.
+  echo  O programa ja esta rodando!
+  echo  Abrindo o navegador em http://localhost:3000 ...
+  echo.
+  start "" "http://localhost:3000"
+  pause
+  exit /b 0
+)
+
+REM ===== 5) Abre o navegador e sobe o servidor =====
 echo Abrindo o navegador em http://localhost:3000 ...
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 4; Start-Process 'http://localhost:3000'"
 echo.
@@ -101,12 +125,3 @@ echo Pronto! Mantenha esta janela aberta enquanto usa o programa.
 echo.
 
 node "node_modules\next\dist\bin\next" start
-goto :fim
-
-:erro
-echo.
-echo Ocorreu um erro ao preparar o aplicativo. Verifique sua internet.
-echo.
-pause
-
-:fim
