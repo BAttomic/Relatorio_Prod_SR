@@ -76,15 +76,15 @@ export default function ProdutosPage() {
     return (
       <button
         onClick={() => ordenar(campo)}
-        className={`inline-flex items-center gap-1 font-semibold uppercase hover:text-slate-700 ${
+        className={`inline-flex items-center gap-1 font-semibold uppercase whitespace-nowrap hover:text-slate-700 ${
           alinhar === "right" ? "flex-row-reverse" : ""
         } ${ativo ? "text-brand-600" : "text-slate-500"}`}
         title="Clique para ordenar"
       >
         <span>{rotulo}</span>
-        <span className="text-xs">
-          {ativo ? (direcao === "asc" ? "▲" : "▼") : "↕"}
-        </span>
+        {ativo && (
+          <span className="text-xs">{direcao === "asc" ? "▲" : "▼"}</span>
+        )}
       </button>
     );
   }

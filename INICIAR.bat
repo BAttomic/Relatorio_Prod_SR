@@ -48,8 +48,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-REM ===== 2) Instala os componentes do app (so na 1a vez) =====
-if not exist "node_modules" (
+REM ===== 2) Instala os componentes do app (so na 1a vez ou se faltar algo) =====
+if not exist "node_modules\next\dist\bin\next" (
   echo Instalando componentes ^(apenas na primeira vez, pode demorar^)...
   call npm install --no-audit --no-fund
   if errorlevel 1 goto :erro

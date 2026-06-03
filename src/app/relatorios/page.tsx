@@ -424,7 +424,11 @@ export default function RelatoriosPage() {
               </Secao>
 
               {mostrarMeses && (
-                <Secao titulo="Supervisor por mês">
+                <Secao titulo="Supervisor por mês (produção e variação)">
+                  <p className="text-sm text-slate-500 -mt-1 mb-2">
+                    Cada mês lado a lado e a variação do último mês em relação ao
+                    anterior.
+                  </p>
                   <MatrizMeses
                     linhasChave={calc.chaves}
                     rotulo={(k) => nomeSup(k)}
@@ -436,6 +440,18 @@ export default function RelatoriosPage() {
                     porMesTotal={calc.porMes.map((p) => p.total)}
                     totalGeral={calc.totalGeral}
                     anosMultiplos={anosPresentes.length > 1}
+                    mostrarVariacao
+                  />
+                </Secao>
+              )}
+
+              {mostrarMeses && (
+                <Secao titulo="Evolução de cada supervisor">
+                  <EvolucaoSupervisores
+                    chaves={calc.chaves}
+                    porMes={calc.porMes}
+                    nomeSup={nomeSup}
+                    corSup={corSup}
                   />
                 </Secao>
               )}
@@ -720,6 +736,7 @@ function MatrizMeses({
   porMesTotal,
   totalGeral,
   anosMultiplos,
+  mostrarVariacao = false,
 }: {
   linhasChave: string[];
   rotulo: (k: string) => string;
@@ -731,7 +748,10 @@ function MatrizMeses({
   porMesTotal: number[];
   totalGeral: number;
   anosMultiplos: boolean;
+  mostrarVariacao?: boolean;
 }) {
+  const ult = mesesSel.length - 1;
+  const temVar = mostrarVariacao && mesesSel.length >= 2;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm md:text-base">
@@ -745,6 +765,7 @@ function MatrizMeses({
               </th>
             ))}
             <th className="py-2 text-right px-2 font-semibold">Total</th>
+            {temVar && <th className="py-2 text-right px-2">Var.</th>}
           </tr>
         </thead>
         <tbody>
@@ -769,6 +790,11 @@ function MatrizMeses({
               <td className="py-1.5 px-2 text-right tabular-nums font-semibold">
                 {formatNumero(totalLinha(k))}
               </td>
+              {temVar && (
+                <td className="py-1.5 px-2 text-right whitespace-nowrap">
+                  <Variacao atual={valor(k, ult)} anterior={valor(k, ult - 1)} />
+                </td>
+              )}
             </tr>
           ))}
           <tr className="font-bold text-slate-900 border-t-2 border-slate-300">
@@ -781,6 +807,14 @@ function MatrizMeses({
             <td className="py-2 px-2 text-right tabular-nums">
               {formatNumero(totalGeral)}
             </td>
+            {temVar && (
+              <td className="py-2 px-2 text-right whitespace-nowrap">
+                <Variacao
+                  atual={porMesTotal[ult]}
+                  anterior={porMesTotal[ult - 1]}
+                />
+              </td>
+            )}
           </tr>
         </tbody>
       </table>
@@ -926,6 +960,74 @@ function Variacoes({
     <div className="flex flex-col md:flex-row gap-6">
       <Bloco titulo="Maiores altas" itens={altas} positivo />
       <Bloco titulo="Maiores quedas" itens={quedas} positivo={false} />
+    </div>
+  );
+}
+
+function EvolucaoSupervisores({
+  chaves,
+  porMes,
+  nomeSup,
+  corSup,
+}: {
+  chaves: string[];
+  porMes: { info: MesInfo; porSup: Map<string, number>; total: number }[];
+  nomeSup: (k: string) => string;
+  corSup: (k: string) => string;
+}) {
+  return (
+    <div className="space-y-5">
+      {chaves.map((k) => {
+        const valores = porMes.map((pm) => pm.porSup.get(k) ?? 0);
+        const max = Math.max(...valores, 1);
+        return (
+          <div key={k} className="print-avoid">
+            <div className="flex items-center gap-2 mb-1">
+              <span
+                className="w-3 h-3 rounded-full"
+                style={{ backgroundColor: corSup(k) }}
+              />
+              <span
+                className={`font-medium ${
+                  k === SEM ? "text-red-600" : "text-slate-700"
+                }`}
+              >
+                {nomeSup(k)}
+              </span>
+            </div>
+            <div className="flex items-end gap-2 h-24">
+              {valores.map((v, i) => (
+                <div
+                  key={i}
+                  className="flex-1 flex flex-col justify-end items-center h-full"
+                  title={`${nomeMes(porMes[i].info.mes)}: ${formatNumero(v)}`}
+                >
+                  <div
+                    className="w-full rounded-t"
+                    style={{
+                      height: `${(v / max) * 100}%`,
+                      minHeight: "2px",
+                      backgroundColor: corSup(k),
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 mt-1">
+              {valores.map((v, i) => (
+                <div key={i} className="flex-1 text-center">
+                  <div className="text-sm tabular-nums text-slate-600">
+                    {formatNumero(v)}
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    {nomeMesAbrev(porMes[i].info.mes)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
