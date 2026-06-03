@@ -195,8 +195,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
+    // Ordem crescente por código (numérica).
     return Array.from(m.values()).sort((a, b) =>
-      a.produto.localeCompare(b.produto, "pt-BR")
+      a.cod.localeCompare(b.cod, "pt-BR", { numeric: true })
     );
   }, [relatorios]);
 

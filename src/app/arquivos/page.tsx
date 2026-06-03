@@ -10,6 +10,7 @@ export default function ArquivosPage() {
   const { relatorios, dir, pastaExiste, recarregarDados, carregado } =
     useStore();
   const [atualizando, setAtualizando] = useState(false);
+  const [abrindo, setAbrindo] = useState(false);
 
   async function atualizar() {
     setAtualizando(true);
@@ -17,6 +18,21 @@ export default function ArquivosPage() {
       await recarregarDados();
     } finally {
       setAtualizando(false);
+    }
+  }
+
+  async function abrirPasta() {
+    setAbrindo(true);
+    try {
+      const res = await fetch("/api/abrir-pasta", { method: "POST" });
+      const json = await res.json();
+      if (!json.ok) {
+        alert("Não foi possível abrir a pasta: " + (json.erro ?? ""));
+      }
+    } catch (e: any) {
+      alert("Não foi possível abrir a pasta: " + (e?.message ?? e));
+    } finally {
+      setAbrindo(false);
     }
   }
 
@@ -28,9 +44,18 @@ export default function ArquivosPage() {
         titulo="Arquivos (fonte de dados)"
         subtitulo="Os PDFs desta pasta são lidos automaticamente. Cada leitura é conferida pelo total impresso e pelo nome do arquivo."
         acoes={
-          <button className="btn-primary" onClick={atualizar} disabled={atualizando}>
-            🔄 {atualizando ? "Atualizando…" : "Atualizar"}
-          </button>
+          <>
+            <button className="btn-ghost" onClick={abrirPasta} disabled={abrindo}>
+              📂 {abrindo ? "Abrindo…" : "Abrir pasta"}
+            </button>
+            <button
+              className="btn-primary"
+              onClick={atualizar}
+              disabled={atualizando}
+            >
+              🔄 {atualizando ? "Atualizando…" : "Atualizar"}
+            </button>
+          </>
         }
       />
 
@@ -44,8 +69,13 @@ export default function ArquivosPage() {
         </div>
         {!pastaExiste && carregado && (
           <div className="mt-2 text-sm text-amber-700">
-            ⚠️ A pasta não existe. Crie-a e coloque os PDFs (
-            <span className="font-mono">PRODUÇÃO &lt;mês&gt; &lt;ano&gt;.pdf</span>).
+            ⚠️ A pasta não existe. Clique em{" "}
+            <button onClick={abrirPasta} className="underline font-medium">
+              Abrir pasta
+            </button>{" "}
+            para criá-la e abri-la, depois coloque os PDFs (
+            <span className="font-mono">PRODUÇÃO &lt;mês&gt; &lt;ano&gt;.pdf</span>)
+            e clique em Atualizar.
           </div>
         )}
       </div>

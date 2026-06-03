@@ -20,7 +20,7 @@ export default function RootLayout({
           <div className="flex min-h-screen">
             <Sidebar />
             <main className="flex-1 min-w-0">
-              <div className="mx-auto max-w-6xl px-6 py-8 print:max-w-none print:p-0">
+              <div className="w-full px-5 lg:px-8 py-6 print:p-0">
                 {children}
               </div>
             </main>

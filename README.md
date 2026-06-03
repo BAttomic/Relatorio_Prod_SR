@@ -6,7 +6,15 @@ Roda localmente, sem internet.
 
 > Descrição técnica completa em **[DESCRICAO.md](./DESCRICAO.md)**.
 
-## Como rodar
+## Como abrir (fácil)
+
+Dê **dois cliques em `INICIAR.bat`**. Ele prepara tudo na primeira vez, abre o
+programa no seu navegador e mantém o servidor rodando. **Para desligar, é só
+fechar a janela preta.**
+
+> Precisa ter o [Node.js](https://nodejs.org) instalado uma vez na máquina.
+
+## Como rodar (desenvolvimento)
 
 ```bash
 npm install
@@ -20,8 +28,9 @@ Abra **http://localhost:3000**. (Produção local: `npm run build && npm start`.
 Na pasta **`relatorios/`** (dentro do projeto). Nome no padrão
 **`PRODUÇÃO <mês> <ano>.pdf`** — ex.: `PRODUÇÃO MAI 26.pdf`.
 
-> Adicionou um mês? Solte o PDF na pasta e clique em **Atualizar** na tela
-> *Arquivos*. (Dá para apontar outra pasta com a variável `RELATORIOS_DIR`.)
+> Na tela **Arquivos**, o botão **📂 Abrir pasta** abre essa pasta no Windows
+> (criando-a se preciso) — é só jogar os PDFs lá e clicar em **Atualizar**.
+> (Dá para apontar outra pasta com a variável `RELATORIOS_DIR`.)
 
 ## Como funciona
 

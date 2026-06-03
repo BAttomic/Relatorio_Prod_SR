@@ -157,6 +157,12 @@ copiar esse arquivo.
 
 ## 11. Como rodar
 
+Para o usuário final: **dois cliques em `INICIAR.bat`** (raiz do projeto). Ele
+instala/builda na 1ª vez, sobe `next start` em **primeiro plano** (fechar a
+janela = desligar o servidor) e abre o navegador padrão em
+`http://localhost:3000` (via PowerShell `Start-Process` após alguns segundos).
+
+Desenvolvimento:
 ```bash
 npm install
 npm run dev          # http://localhost:3000
@@ -164,6 +170,9 @@ npm run dev          # http://localhost:3000
 npm run build && npm start
 npm run verificar    # confere a leitura de todos os PDFs da pasta
 ```
+
+Botão **📂 Abrir pasta** (tela Arquivos) → `POST /api/abrir-pasta` cria (se
+preciso) e abre a pasta de PDFs no Explorer (`explorer.exe`/`open`/`xdg-open`).
 
 ## 12. Decisões e pontos de atenção
 
@@ -190,4 +199,10 @@ npm run verificar    # confere a leitura de todos os PDFs da pasta
 7. **A pasta é a própria fonte de dados** (parsing no servidor, sem importar);
    "Produtos" vira só uma interface (checkbox + atribuir supervisor + aviso dos
    sem atribuição); **configs salvas em JSON no disco** (`dados/config.json`).
+8. **Relatórios** com export **PDF A4** (`window.print` + CSS `@page`), seletor
+   de meses (grade 12) com atalhos trimestre/semestre, comparativos
+   (matriz por mês, variação), linguagem simples (usuário final ~55 anos).
+9. **Produtos em ordem crescente por código**; páginas em **largura total**
+   (responsivas só para monitores); botão **Abrir pasta**; **`INICIAR.bat`**
+   como executável (sobe o servidor, abre o navegador, desliga ao fechar).
 ```
