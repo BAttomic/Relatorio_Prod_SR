@@ -9,21 +9,9 @@ import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia"
 import type { RelatorioImportado } from "@/lib/types";
 
 const SEM = "__sem__";
-type Aba = "geral" | "supervisores" | "produtos" | "meses";
 
-interface MesInfo {
-  comp: string;
-  mes: number;
-  ano: number;
-  rel: RelatorioImportado;
-}
-interface LinhaProduto {
-  cod: string;
-  produto: string;
-  supKey: string;
-  porMes: number[];
-  total: number;
-}
+interface MesInfo { comp: string; mes: number; ano: number; rel: RelatorioImportado; }
+interface LinhaProduto { cod: string; produto: string; supKey: string; porMes: number[]; total: number; }
 
 function compDe(mes: number, ano: number) {
   return `${String(mes).padStart(2, "0")}/${ano}`;
@@ -36,6 +24,27 @@ function porSupDoRel(rel: RelatorioImportado, mapa: Record<string, string>) {
   }
   return m;
 }
+function fmtK(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(".", ",")}M`;
+  if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
+  return formatNumero(n);
+}
+
+const IcoDownload = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+  </svg>
+);
+const IcoPrint = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>
+  </svg>
+);
+const IcoWarn = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+  </svg>
+);
 
 export default function RelatoriosPage() {
   const { relatorios, supervisores, mapa, carregado } = useStore();
@@ -45,20 +54,17 @@ export default function RelatoriosPage() {
     for (const rel of relatorios) {
       const m = rel.periodoDe.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
       if (!m) continue;
-      arr.push({
-        comp: compDe(parseInt(m[2], 10), parseInt(m[3], 10)),
-        mes: parseInt(m[2], 10),
-        ano: parseInt(m[3], 10),
-        rel,
-      });
+      arr.push({ comp: compDe(parseInt(m[2], 10), parseInt(m[3], 10)), mes: parseInt(m[2], 10), ano: parseInt(m[3], 10), rel });
     }
     arr.sort((a, b) => a.ano - b.ano || a.mes - b.mes);
     return arr;
   }, [relatorios]);
 
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
-  const [aba, setAba] = useState<Aba>("geral");
   const [buscaProd, setBuscaProd] = useState("");
+  const [produtoSelecionado, setProdutoSelecionado] = useState<string | null>(null);
+  const [filtroSupProd, setFiltroSupProd] = useState<string>("todos");
+  const [ordemProd, setOrdemProd] = useState<"total" | "cod" | "nome">("total");
   const inicializado = useRef(false);
 
   useEffect(() => {
@@ -73,14 +79,26 @@ export default function RelatoriosPage() {
     [mesesDisponiveis]
   );
 
+  function aplicarAtalho(qtd: "ultimo" | "3" | "6" | "12" | "ano" | "todos") {
+    if (mesesDisponiveis.length === 0) return;
+    if (qtd === "todos") { setSelecionados(new Set(mesesDisponiveis.map((m) => m.comp))); return; }
+    if (qtd === "ano") {
+      const anoAtual = mesesDisponiveis[mesesDisponiveis.length - 1].ano;
+      setSelecionados(new Set(mesesDisponiveis.filter((m) => m.ano === anoAtual).map((m) => m.comp)));
+      return;
+    }
+    const n = qtd === "ultimo" ? 1 : parseInt(qtd);
+    setSelecionados(new Set(mesesDisponiveis.slice(-n).map((m) => m.comp)));
+  }
+
   function toggleMes(comp: string) {
     setSelecionados((prev) => {
       const n = new Set(prev);
-      if (n.has(comp)) n.delete(comp);
-      else n.add(comp);
+      if (n.has(comp)) n.delete(comp); else n.add(comp);
       return n;
     });
   }
+
   const mesesSel = useMemo(
     () => mesesDisponiveis.filter((m) => selecionados.has(m.comp)),
     [mesesDisponiveis, selecionados]
@@ -92,389 +110,459 @@ export default function RelatoriosPage() {
       porSup: porSupDoRel(mi.rel, mapa),
       total: mi.rel.itens.reduce((s, i) => s + i.producao, 0),
     }));
-
     const totalPorSup = new Map<string, number>();
     for (const pm of porMes)
       for (const [k, v] of pm.porSup)
         totalPorSup.set(k, (totalPorSup.get(k) ?? 0) + v);
     const totalGeral = Array.from(totalPorSup.values()).reduce((s, v) => s + v, 0);
-
-    const chaves = Array.from(totalPorSup.keys()).filter(
-      (k) => (totalPorSup.get(k) ?? 0) > 0
-    );
+    const chaves = Array.from(totalPorSup.keys()).filter((k) => (totalPorSup.get(k) ?? 0) > 0);
     chaves.sort((a, b) => {
-      if (a === SEM) return 1;
-      if (b === SEM) return -1;
+      if (a === SEM) return 1; if (b === SEM) return -1;
       return (totalPorSup.get(b) ?? 0) - (totalPorSup.get(a) ?? 0);
     });
-
-    // Matriz produto × mês.
     const prodMap = new Map<string, LinhaProduto>();
     mesesSel.forEach((mi, idx) => {
       for (const it of mi.rel.itens) {
         let e = prodMap.get(it.cod);
-        if (!e) {
-          e = {
-            cod: it.cod,
-            produto: it.produto,
-            supKey: mapa[it.cod] ?? SEM,
-            porMes: Array(mesesSel.length).fill(0),
-            total: 0,
-          };
-          prodMap.set(it.cod, e);
-        }
-        e.produto = it.produto;
-        e.supKey = mapa[it.cod] ?? SEM;
-        e.porMes[idx] += it.producao;
-        e.total += it.producao;
+        if (!e) { e = { cod: it.cod, produto: it.produto, supKey: mapa[it.cod] ?? SEM, porMes: Array(mesesSel.length).fill(0), total: 0 }; prodMap.set(it.cod, e); }
+        e.produto = it.produto; e.supKey = mapa[it.cod] ?? SEM;
+        e.porMes[idx] += it.producao; e.total += it.producao;
       }
     });
-    const produtos = Array.from(prodMap.values()).sort(
-      (a, b) => b.total - a.total
-    );
-
+    const produtos = Array.from(prodMap.values()).sort((a, b) => b.total - a.total);
     const topProdutos = produtos.slice(0, 10);
-    const totaisMes = porMes.map((pm) => pm.total);
-    const melhorMesIdx =
-      totaisMes.length > 0 ? totaisMes.indexOf(Math.max(...totaisMes)) : -1;
-
-    return {
-      porMes,
-      totalPorSup,
-      totalGeral,
-      chaves,
-      produtos,
-      topProdutos,
-      melhorMesIdx,
-    };
+    const totais = porMes.map((pm) => pm.total);
+    const n = totais.length;
+    const mediaMensal = n > 0 ? Math.round(totalGeral / n) : 0;
+    const melhorMesIdx = n > 0 ? totais.indexOf(Math.max(...totais)) : -1;
+    let slope = 0;
+    if (n >= 2) {
+      const xMed = (n - 1) / 2;
+      const num = totais.reduce((s, v, i) => s + (i - xMed) * (v - mediaMensal), 0);
+      const den = totais.reduce((s, _, i) => s + (i - xMed) ** 2, 0);
+      slope = den !== 0 ? num / den : 0;
+    }
+    const variacaoPeriodo = n >= 2 && totais[0] > 0 ? (totais[n - 1] - totais[0]) / totais[0] : 0;
+    let acum = 0, paretoCount = 0;
+    for (const p of produtos) { acum += p.total; paretoCount++; if (totalGeral > 0 && acum / totalGeral >= 0.8) break; }
+    let cv = 0;
+    if (n >= 2 && mediaMensal > 0) {
+      const variancia = totais.reduce((s, v) => s + (v - mediaMensal) ** 2, 0) / n;
+      cv = Math.sqrt(variancia) / mediaMensal;
+    }
+    return { porMes, totalPorSup, totalGeral, chaves, produtos, topProdutos, melhorMesIdx, mediaMensal, slope, variacaoPeriodo, paretoCount, cv };
   }, [mesesSel, mapa]);
 
-  const nomeSup = (k: string) =>
-    k === SEM ? "Sem supervisor" : supervisores.find((s) => s.id === k)?.nome ?? "—";
-  const corSup = (k: string) =>
-    k === SEM ? "#ef4444" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8";
+  const nomeSup = (k: string) => k === SEM ? "Sem supervisor" : supervisores.find((s) => s.id === k)?.nome ?? "—";
+  const corSup  = (k: string) => k === SEM ? "#ef4444" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8";
+
+  const produtosOrdenados = useMemo(() => {
+    const base = filtroSupProd === "todos"
+      ? calc.produtos
+      : calc.produtos.filter((p) => p.supKey === filtroSupProd);
+    if (ordemProd === "total") return base;
+    if (ordemProd === "cod")   return [...base].sort((a, b) => a.cod.localeCompare(b.cod));
+    return [...base].sort((a, b) => a.produto.localeCompare(b.produto, "pt-BR"));
+  }, [calc.produtos, filtroSupProd, ordemProd]);
 
   function exportarCSV() {
-    const cab = [
-      "Codigo",
-      "Produto",
-      "Supervisor",
-      ...mesesSel.map((m) => `${nomeMesAbrev(m.mes)}/${m.ano}`),
-      "Total",
-    ];
+    const cab = ["Codigo", "Produto", "Supervisor", ...mesesSel.map((m) => `${nomeMesAbrev(m.mes)}/${m.ano}`), "Total"];
     const linhas = [cab];
-    for (const p of calc.produtos) {
-      linhas.push([
-        p.cod,
-        p.produto,
-        nomeSup(p.supKey),
-        ...p.porMes.map((v) => String(v)),
-        String(p.total),
-      ]);
-    }
-    const csv = linhas
-      .map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(";"))
-      .join("\r\n");
+    for (const p of calc.produtos)
+      linhas.push([p.cod, p.produto, nomeSup(p.supKey), ...p.porMes.map(String), String(p.total)]);
+    const csv = linhas.map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "relatorio_producao.csv";
-    a.click();
+    const a = document.createElement("a"); a.href = url; a.download = "relatorio_producao.csv"; a.click();
     URL.revokeObjectURL(url);
   }
 
   if (carregado && mesesDisponiveis.length === 0) {
     return (
       <div>
-        <h1 className="text-3xl font-bold text-slate-800 mb-4">Relatórios</h1>
-        <EmptyState
-          icone="📊"
-          titulo="Nenhum dado para analisar"
-          descricao="Coloque ao menos um PDF de produção na pasta de relatórios."
-          acao={
-            <Link href="/arquivos" className="btn-primary">
-              📁 Ver arquivos
-            </Link>
-          }
-        />
+        <h1 className="text-2xl font-bold text-slate-900 mb-4">Relatórios de Produção</h1>
+        <EmptyState icone="📊" titulo="Nenhum dado para analisar" descricao="Envie ao menos um PDF de produção nos Arquivos."
+          acao={<Link href="/arquivos" className="btn-primary">Ir para Arquivos</Link>} />
       </div>
     );
   }
 
   const periodoTexto = (() => {
     if (mesesSel.length === 0) return "Nenhum mês selecionado";
-    const a = mesesSel[0];
-    const b = mesesSel[mesesSel.length - 1];
-    const cap = (m: number) =>
-      nomeMes(m).charAt(0).toUpperCase() + nomeMes(m).slice(1);
+    const a = mesesSel[0], b = mesesSel[mesesSel.length - 1];
+    const cap = (m: number) => nomeMes(m).charAt(0).toUpperCase() + nomeMes(m).slice(1);
     if (mesesSel.length === 1) return competenciaPorExtenso(a.mes, a.ano);
     if (a.ano === b.ano) return `${cap(a.mes)} a ${cap(b.mes)} de ${a.ano}`;
-    return `${competenciaPorExtenso(a.mes, a.ano)} a ${competenciaPorExtenso(
-      b.mes,
-      b.ano
-    )}`;
+    return `${competenciaPorExtenso(a.mes, a.ano)} a ${competenciaPorExtenso(b.mes, b.ano)}`;
   })();
 
   const algumNaoConferido = mesesSel.some((m) => !m.rel.conferido);
-  const mediaMensal =
-    mesesSel.length > 0 ? Math.round(calc.totalGeral / mesesSel.length) : 0;
-  const mostrarMeses = mesesSel.length > 1;
-
-  const ABAS: { id: Aba; label: string }[] = [
-    { id: "geral", label: "Visão geral" },
-    { id: "supervisores", label: "Supervisores" },
-    { id: "produtos", label: "Produtos" },
-    { id: "meses", label: "Mês a mês" },
-  ];
+  const mostrarMeses   = mesesSel.length > 1;
+  const anosMultiplos  = anosPresentes.length > 1;
+  const supLider       = calc.chaves.length > 0 && calc.chaves[0] !== SEM ? calc.chaves[0] : null;
+  const supLiderPct    = supLider ? (calc.totalPorSup.get(supLider) ?? 0) / Math.max(calc.totalGeral, 1) : 0;
+  const produtoDetalhado = produtoSelecionado ? calc.produtos.find((p) => p.cod === produtoSelecionado) ?? null : null;
 
   return (
     <div>
-      {/* ===== CONTROLES (não imprime) ===== */}
-      <div className="no-print">
+
+      {/* ═══════════════════════ CONTROLES (não imprime) ═══════════════════════ */}
+      <div className="no-print mb-6">
+
+        {/* Toolbar */}
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
-            <h1 className="text-3xl font-bold text-slate-800">Relatórios</h1>
-            <p className="text-base text-slate-500 mt-1">
-              Escolha os meses, veja as análises e exporte em PDF.
-            </p>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Relatórios de Produção</h1>
+            <p className="text-sm text-slate-500 mt-0.5">Selecione o período e exporte em PDF ou CSV.</p>
           </div>
-          <div className="flex items-center gap-2">
-            <button className="btn-ghost" onClick={exportarCSV}>
-              ⬇️ CSV
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={exportarCSV}
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors shadow-sm">
+              <IcoDownload /> CSV
             </button>
             <button
-              className="btn-primary"
               onClick={() => window.print()}
               disabled={mesesSel.length === 0}
-            >
-              🖨️ Exportar PDF (A4)
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium bg-slate-900 text-white hover:bg-slate-700 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed">
+              <IcoPrint /> Exportar PDF
             </button>
           </div>
         </div>
 
-        {/* Seletor de meses */}
-        <div className="card p-4 mb-4">
-          <div className="mb-3">
-            <h2 className="font-semibold text-slate-700 text-lg">
-              Meses incluídos na conta
-            </h2>
-            <p className="text-sm text-slate-400 mt-0.5">
-              Clique nos meses para incluir ou tirar da conta.
-            </p>
-          </div>
-          {anosPresentes.map((ano) => (
-            <div key={ano} className="mb-2 last:mb-0">
-              <div className="text-sm font-medium text-slate-400 mb-1">{ano}</div>
-              <div className="grid grid-cols-6 md:grid-cols-12 gap-1.5">
-                {Array.from({ length: 12 }, (_, i) => i + 1).map((mes) => {
-                  const comp = compDe(mes, ano);
-                  const temDado = mesesDisponiveis.some((m) => m.comp === comp);
-                  const sel = selecionados.has(comp);
-                  return (
-                    <button
-                      key={comp}
-                      disabled={!temDado}
-                      onClick={() => toggleMes(comp)}
-                      className={`rounded-lg py-2 text-sm font-semibold transition-colors ${
-                        !temDado
-                          ? "bg-slate-50 text-slate-300 cursor-not-allowed"
-                          : sel
-                          ? "bg-brand-600 text-white"
-                          : "bg-white border border-slate-300 text-slate-600 hover:border-brand-400"
-                      }`}
-                      title={temDado ? `${nomeMes(mes)} de ${ano}` : "Sem dados"}
-                    >
-                      {nomeMesAbrev(mes)}
-                    </button>
-                  );
-                })}
+        {/* Seletor de período */}
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-800">Período de análise</h2>
+              <p className="text-xs text-slate-400 mt-0.5">Clique nos meses para incluir ou remover da análise</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-slate-400 font-medium tabular-nums">
+                {mesesSel.length} / {mesesDisponiveis.length} meses
+              </span>
+              <div className="flex gap-1">
+                <button onClick={() => setSelecionados(new Set(mesesDisponiveis.map((m) => m.comp)))}
+                  className="text-xs px-2.5 py-1 rounded-md bg-slate-900 text-white hover:bg-slate-700 font-medium transition-colors">
+                  Todos
+                </button>
+                <button onClick={() => setSelecionados(new Set())}
+                  className="text-xs px-2.5 py-1 rounded-md bg-slate-100 text-slate-500 hover:bg-slate-200 font-medium transition-colors">
+                  Nenhum
+                </button>
               </div>
             </div>
-          ))}
-          <div className="text-sm text-slate-400 mt-2">
-            {mesesSel.length} mês(es) selecionado(s).
           </div>
+
+          {/* Atalhos de período */}
+          <div className="flex flex-wrap gap-1.5 mb-4">
+            {([
+              { id: "ultimo", label: "Último mês" },
+              { id: "3",      label: "3 meses" },
+              { id: "6",      label: "6 meses" },
+              { id: "12",     label: "12 meses" },
+              { id: "ano",    label: "Este ano" },
+              { id: "todos",  label: "Tudo" },
+            ] as const).map(({ id, label }) => (
+              <button key={id} onClick={() => aplicarAtalho(id)}
+                className="text-xs px-3 py-1 rounded-full border border-slate-200 text-slate-500 hover:border-slate-900 hover:text-slate-900 hover:bg-slate-50 font-medium transition-all">
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            {anosPresentes.map((ano) => (
+              <div key={ano}>
+                <div className="text-xs font-bold text-slate-300 uppercase tracking-[0.15em] mb-2">{ano}</div>
+                <div className="grid grid-cols-6 md:grid-cols-12 gap-1.5">
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((mes) => {
+                    const comp = compDe(mes, ano);
+                    const temDado = mesesDisponiveis.some((m) => m.comp === comp);
+                    const sel = selecionados.has(comp);
+                    return (
+                      <button key={comp} disabled={!temDado} onClick={() => toggleMes(comp)}
+                        className={`relative rounded-lg py-2 text-xs font-bold tracking-wide transition-all ${
+                          !temDado
+                            ? "bg-slate-50 text-slate-200 cursor-not-allowed"
+                            : sel
+                            ? "bg-slate-900 text-white shadow-sm"
+                            : "bg-white border border-slate-200 text-slate-500 hover:border-slate-400 hover:text-slate-800"
+                        }`}>
+                        {nomeMesAbrev(mes)}
+                        {temDado && !sel && (
+                          <span className="absolute top-1 right-1 w-1 h-1 rounded-full bg-brand-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {mesesSel.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+              <span className="font-semibold text-slate-600">{periodoTexto}</span>
+              <span>·</span>
+              <span>{formatNumero(calc.totalGeral)} peças no total</span>
+              <span>·</span>
+              <span>{calc.produtos.length} produtos</span>
+              <span>·</span>
+              <span>{calc.chaves.filter((k) => k !== SEM).length} supervisores</span>
+            </div>
+          )}
         </div>
 
         {algumNaoConferido && (
-          <div className="rounded-lg bg-amber-50 border border-amber-300 p-3 mb-4 text-base text-amber-800">
-            ⚠️ Atenção: um ou mais meses tiveram problema na leitura. Confira em{" "}
-            <Link href="/arquivos" className="underline font-medium">
-              Arquivos
-            </Link>
-            .
+          <div className="mt-3 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-800 flex items-center gap-2">
+            <IcoWarn />
+            Um ou mais meses tiveram problema na leitura do PDF.{" "}
+            <Link href="/arquivos" className="underline font-semibold">Verificar arquivos</Link>.
           </div>
         )}
-
-        {/* Abas */}
-        <div className="flex flex-wrap gap-2 mb-4">
-          {ABAS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setAba(t.id)}
-              className={`rounded-lg px-4 py-2 text-base font-medium transition-colors ${
-                aba === t.id
-                  ? "bg-brand-600 text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
       </div>
 
-      {/* ===== RELATÓRIO (imprime a aba ativa) ===== */}
-      {mesesSel.length === 0 ? (
-        <div className="card p-10 text-center text-slate-400 no-print">
-          Selecione ao menos um mês para gerar o relatório.
+      {/* Empty state */}
+      {mesesSel.length === 0 && (
+        <div className="no-print bg-white rounded-xl border border-slate-200 p-12 text-center shadow-sm">
+          <div className="text-4xl text-slate-200 mb-3 font-thin select-none">◯</div>
+          <div className="font-semibold text-slate-600">Nenhum mês selecionado</div>
+          <p className="text-sm text-slate-400 mt-1">Selecione ao menos um mês acima para gerar o relatório.</p>
         </div>
-      ) : (
-        <div className="print-folha bg-white rounded-xl border border-slate-200 p-6 md:p-8">
-          {/* Cabeçalho */}
-          <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6 print-avoid">
-            <div>
-              <div className="text-2xl font-bold text-slate-900">
-                Relatório de Produção
+      )}
+
+      {/* ═══════════════════════ DOCUMENTO DO RELATÓRIO ═══════════════════════ */}
+      {mesesSel.length > 0 && (
+        <div className="print-folha bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+
+          {/* ── Cabeçalho escuro ── */}
+          <div className="bg-slate-900 px-8 py-6 print-avoid">
+            <div className="flex items-start justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <div className="bg-white rounded-lg p-2 shrink-0">
+                  <img src="/assets/logo_sr.png" alt="São Romão" className="h-9 w-auto" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Relatório de Produção</div>
+                  <div className="text-xl font-bold text-white mt-0.5">{periodoTexto}</div>
+                </div>
               </div>
-              <div className="text-slate-600 mt-1">{periodoTexto}</div>
-              <div className="text-sm text-slate-500 mt-0.5">
-                {ABAS.find((a) => a.id === aba)?.label}
+              <div className="text-right shrink-0">
+                <div className="text-xs text-slate-400 uppercase tracking-wider">Emitido em</div>
+                <div className="text-sm font-semibold text-slate-200 mt-0.5">{new Date().toLocaleDateString("pt-BR")}</div>
               </div>
             </div>
-            <div className="text-right text-sm text-slate-500">
-              <div>Emitido em</div>
-              <div className="font-medium text-slate-700">
-                {new Date().toLocaleDateString("pt-BR")}
+
+            <div className="grid grid-cols-3 mt-5 pt-5 border-t border-slate-700/60">
+              <div className="pr-6 border-r border-slate-700/60">
+                <div className="text-xs text-slate-400 uppercase tracking-wider">Total produzido</div>
+                <div className="text-2xl font-bold text-white mt-1 tabular-nums">{formatNumero(calc.totalGeral)}</div>
+                <div className="text-xs text-slate-500 mt-0.5">peças no período</div>
+              </div>
+              <div className="px-6 border-r border-slate-700/60">
+                <div className="text-xs text-slate-400 uppercase tracking-wider">Média mensal</div>
+                <div className="text-2xl font-bold text-white mt-1 tabular-nums">{formatNumero(calc.mediaMensal)}</div>
+                <div className="text-xs text-slate-500 mt-0.5">peças por mês</div>
+              </div>
+              <div className="pl-6">
+                <div className="text-xs text-slate-400 uppercase tracking-wider">Escopo</div>
+                <div className="text-2xl font-bold text-white mt-1 tabular-nums">{calc.produtos.length}</div>
+                <div className="text-xs text-slate-500 mt-0.5">produtos · {mesesSel.length} {mesesSel.length === 1 ? "mês" : "meses"}</div>
               </div>
             </div>
           </div>
 
-          {aba === "geral" && (
-            <>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-7 print-avoid">
-                <Resumo rotulo="Total produzido" valor={formatNumero(calc.totalGeral)} />
-                <Resumo rotulo="Média por mês" valor={formatNumero(mediaMensal)} />
-                <Resumo rotulo="Meses" valor={String(mesesSel.length)} />
-                <Resumo rotulo="Produtos" valor={String(calc.produtos.length)} />
+          <div className="px-8 py-7 space-y-9">
+
+            {/* ── 01 · Destaques ── */}
+            <Secao num="01" titulo="Destaques do período">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 print-avoid">
+                <Insight cor="azul">
+                  Produção total de <strong>{formatNumero(calc.totalGeral)} peças</strong>
+                  {mostrarMeses && <>, com média de <strong>{formatNumero(calc.mediaMensal)}</strong> peças/mês</>}.
+                </Insight>
+
+                {mostrarMeses && (
+                  <Insight cor={calc.variacaoPeriodo >= 0 ? "verde" : "vermelho"}>
+                    De {nomeMes(mesesSel[0].mes)} a {nomeMes(mesesSel[mesesSel.length - 1].mes)}, a produção{" "}
+                    <strong>{calc.variacaoPeriodo >= 0 ? "cresceu" : "caiu"} {formatPercent(Math.abs(calc.variacaoPeriodo))}</strong> em relação ao início.
+                  </Insight>
+                )}
+
+                {supLider && (
+                  <Insight cor="amarelo">
+                    <strong>{nomeSup(supLider)}</strong> liderou com <strong>{formatPercent(supLiderPct)}</strong> da produção — {formatNumero(calc.totalPorSup.get(supLider) ?? 0)} peças.
+                  </Insight>
+                )}
+
+                {calc.produtos[0] && (
+                  <Insight cor="roxo">
+                    Produto líder: <strong>{calc.produtos[0].produto}</strong> com <strong>{formatNumero(calc.produtos[0].total)} peças</strong> produzidas.
+                  </Insight>
+                )}
+
+                {calc.produtos.length > 0 && (
+                  <Insight cor="azul">
+                    Concentração Pareto: apenas <strong>{calc.paretoCount} produto{calc.paretoCount !== 1 ? "s" : ""}</strong> respondem por 80% de toda a produção.
+                  </Insight>
+                )}
+
+                {mostrarMeses && calc.melhorMesIdx >= 0 && (
+                  <Insight cor="verde">
+                    Melhor mês: <strong>{nomeMes(mesesSel[calc.melhorMesIdx].mes).replace(/^./, (c) => c.toUpperCase())}</strong> com <strong>{formatNumero(calc.porMes[calc.melhorMesIdx].total)} peças</strong>.
+                  </Insight>
+                )}
               </div>
-
-              <Secao titulo="Produção por supervisor">
-                <TabelaSupervisor
-                  chaves={calc.chaves}
-                  totalPorSup={calc.totalPorSup}
-                  totalGeral={calc.totalGeral}
-                  nomeSup={nomeSup}
-                  corSup={corSup}
-                />
-              </Secao>
-
-              {mostrarMeses && (
-                <Secao titulo="Evolução da produção">
-                  <TabelaEvolucao porMes={calc.porMes} anosMultiplos={anosPresentes.length > 1} />
-                </Secao>
-              )}
-
-              <Secao titulo="Produtos que mais produziram">
-                <TabelaTopProdutos
-                  itens={calc.topProdutos}
-                  nomeSup={nomeSup}
-                />
-              </Secao>
-            </>
-          )}
-
-          {aba === "supervisores" && (
-            <>
-              <Secao titulo="Produção por supervisor">
-                <TabelaSupervisor
-                  chaves={calc.chaves}
-                  totalPorSup={calc.totalPorSup}
-                  totalGeral={calc.totalGeral}
-                  nomeSup={nomeSup}
-                  corSup={corSup}
-                />
-              </Secao>
-
-              {mostrarMeses && (
-                <Secao titulo="Supervisor por mês (produção e variação)">
-                  <p className="text-sm text-slate-500 -mt-1 mb-2">
-                    Cada mês lado a lado e a variação do último mês em relação ao
-                    anterior.
-                  </p>
-                  <MatrizMeses
-                    linhasChave={calc.chaves}
-                    rotulo={(k) => nomeSup(k)}
-                    cor={(k) => corSup(k)}
-                    destaqueVermelho={(k) => k === SEM}
-                    valor={(k, idx) => calc.porMes[idx].porSup.get(k) ?? 0}
-                    totalLinha={(k) => calc.totalPorSup.get(k) ?? 0}
-                    mesesSel={mesesSel}
-                    porMesTotal={calc.porMes.map((p) => p.total)}
-                    totalGeral={calc.totalGeral}
-                    anosMultiplos={anosPresentes.length > 1}
-                    mostrarVariacao
-                  />
-                </Secao>
-              )}
-
-              {mostrarMeses && (
-                <Secao titulo="Evolução de cada supervisor">
-                  <EvolucaoSupervisores
-                    chaves={calc.chaves}
-                    porMes={calc.porMes}
-                    nomeSup={nomeSup}
-                    corSup={corSup}
-                    anosMultiplos={anosPresentes.length > 1}
-                  />
-                </Secao>
-              )}
-            </>
-          )}
-
-          {aba === "produtos" && (
-            <>
-              <div className="no-print mb-3">
-                <input
-                  className="input md:max-w-sm"
-                  placeholder="🔍 Filtrar produto por nome ou código…"
-                  value={buscaProd}
-                  onChange={(e) => setBuscaProd(e.target.value)}
-                />
-              </div>
-              <Secao titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
-                <TabelaProdutos
-                  produtos={calc.produtos}
-                  busca={buscaProd}
-                  mesesSel={mesesSel}
-                  mostrarMeses={mostrarMeses}
-                  nomeSup={nomeSup}
-                  corSup={corSup}
-                  anosMultiplos={anosPresentes.length > 1}
-                />
-              </Secao>
-
-              {mostrarMeses && (
-                <Secao titulo="Maiores variações (último mês vs anterior)">
-                  <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
-                </Secao>
-              )}
-            </>
-          )}
-
-          {aba === "meses" && (
-            <Secao titulo="Resumo de cada mês">
-              <ResumoMeses
-                porMes={calc.porMes}
-                nomeSup={nomeSup}
-                anosMultiplos={anosPresentes.length > 1}
-              />
             </Secao>
-          )}
 
-          <div className="text-center text-xs text-slate-400 mt-8 pt-4 border-t border-slate-200">
-            Ferramentas São Romão · Relatório de Produção · {periodoTexto}
+            {/* ── 02 · KPIs ── */}
+            <Secao num="02" titulo="Indicadores-chave">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3 print-avoid">
+                <KPI rotulo="Total produzido"   valor={formatNumero(calc.totalGeral)} destaque />
+                <KPI rotulo="Média por mês"     valor={formatNumero(calc.mediaMensal)} />
+                <KPI rotulo="Produtos ativos"   valor={String(calc.produtos.length)} />
+                <KPI rotulo="Supervisores"      valor={String(calc.chaves.filter((k) => k !== SEM).length)} />
+                <KPI rotulo="Meses analisados"  valor={String(mesesSel.length)} />
+                <KPI rotulo="Melhor mês"
+                  valor={calc.melhorMesIdx >= 0
+                    ? nomeMes(mesesSel[calc.melhorMesIdx].mes).replace(/^./, (c) => c.toUpperCase())
+                    : "—"} />
+              </div>
+            </Secao>
+
+            {/* ── 03 · Evolução ── */}
+            {mostrarMeses && (
+              <Secao num="03" titulo="Evolução da produção">
+                <GraficoEvolucao porMes={calc.porMes} anosMultiplos={anosMultiplos} slope={calc.slope} mediaMensal={calc.mediaMensal} />
+              </Secao>
+            )}
+
+            {/* ── 04 · Por supervisor ── */}
+            <Secao num={mostrarMeses ? "04" : "03"} titulo="Produção por supervisor">
+              <div className="flex gap-8 items-start print-avoid">
+                <DonutSupervisores chaves={calc.chaves} totalPorSup={calc.totalPorSup} totalGeral={calc.totalGeral} corSup={corSup} />
+                <div className="flex-1 min-w-0">
+                  <TabelaSupervisor chaves={calc.chaves} totalPorSup={calc.totalPorSup} totalGeral={calc.totalGeral}
+                    nomeSup={nomeSup} corSup={corSup} porMes={mostrarMeses ? calc.porMes : undefined} />
+                </div>
+              </div>
+            </Secao>
+
+            {mostrarMeses && (
+              <Secao num="05" titulo="Supervisor mês a mês">
+                <p className="text-xs text-slate-400 -mt-2 mb-3">Produção mensal por supervisor e variação do último mês em relação ao anterior.</p>
+                <MatrizMeses linhasChave={calc.chaves} rotulo={nomeSup} cor={corSup}
+                  destaqueVermelho={(k) => k === SEM}
+                  valor={(k, idx) => calc.porMes[idx].porSup.get(k) ?? 0}
+                  totalLinha={(k) => calc.totalPorSup.get(k) ?? 0}
+                  mesesSel={mesesSel} porMesTotal={calc.porMes.map((p) => p.total)}
+                  totalGeral={calc.totalGeral} anosMultiplos={anosMultiplos} mostrarVariacao />
+              </Secao>
+            )}
+
+            {mostrarMeses && (
+              <Secao num="06" titulo="Evolução de cada supervisor">
+                <EvolucaoSupervisores chaves={calc.chaves} porMes={calc.porMes} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} />
+              </Secao>
+            )}
+
+            {/* ── Top produtos ── */}
+            <Secao num={mostrarMeses ? "07" : "04"} titulo="Ranking — Top 10 produtos">
+              <TabelaTopProdutos itens={calc.topProdutos} nomeSup={nomeSup} corSup={corSup} totalGeral={calc.totalGeral} />
+            </Secao>
+
+            {/* ── Análise por produto — tela only ── */}
+            {mostrarMeses && (
+              <div className="no-print">
+                <SecaoHeader num="08" titulo="Análise por produto" />
+
+                {/* Filtros e controles */}
+                <div className="flex flex-wrap gap-2 items-center mb-4">
+                  <input className="input flex-1 min-w-48 text-sm" placeholder="Buscar por nome ou código…"
+                    value={buscaProd}
+                    onChange={(e) => { setBuscaProd(e.target.value); setProdutoSelecionado(null); }} />
+
+                  <select
+                    value={filtroSupProd}
+                    onChange={(e) => { setFiltroSupProd(e.target.value); setProdutoSelecionado(null); }}
+                    className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 bg-white outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
+                    <option value="todos">Todos os supervisores</option>
+                    {calc.chaves.map((k) => (
+                      <option key={k} value={k}>{nomeSup(k)}</option>
+                    ))}
+                  </select>
+
+                  <div className="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-medium">
+                    {(["total", "nome", "cod"] as const).map((op) => (
+                      <button key={op}
+                        onClick={() => setOrdemProd(op)}
+                        className={`px-3 py-2 transition-colors ${ordemProd === op ? "bg-slate-900 text-white" : "bg-white text-slate-500 hover:bg-slate-50"}`}>
+                        {op === "total" ? "Maior" : op === "nome" ? "A–Z" : "Cód."}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(filtroSupProd !== "todos" || ordemProd !== "total") && (
+                    <button onClick={() => { setFiltroSupProd("todos"); setOrdemProd("total"); }}
+                      className="text-xs text-slate-400 hover:text-slate-700 underline">
+                      Limpar filtros
+                    </button>
+                  )}
+
+                  {produtoDetalhado && (
+                    <button onClick={() => setProdutoSelecionado(null)} className="btn-ghost text-sm">Fechar gráfico</button>
+                  )}
+                </div>
+
+                {filtroSupProd !== "todos" && (
+                  <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: corSup(filtroSupProd) }} />
+                    Mostrando apenas: <strong className="text-slate-700">{nomeSup(filtroSupProd)}</strong>
+                    <span>·</span>
+                    <span>{produtosOrdenados.length} produto{produtosOrdenados.length !== 1 ? "s" : ""}</span>
+                  </div>
+                )}
+
+                {produtoDetalhado && (
+                  <div className="bg-white rounded-xl border border-slate-200 p-5 mb-4 shadow-sm">
+                    <div className="flex items-start justify-between mb-4">
+                      <div>
+                        <div className="font-bold text-slate-900">{produtoDetalhado.produto}</div>
+                        <div className="text-xs text-slate-400 mt-0.5">Cód. {produtoDetalhado.cod} · {nomeSup(produtoDetalhado.supKey)}</div>
+                      </div>
+                      <button onClick={() => setProdutoSelecionado(null)} className="text-slate-300 hover:text-slate-600 text-xl leading-none">×</button>
+                    </div>
+                    <GraficoProduto produto={produtoDetalhado} mesesSel={mesesSel} anosMultiplos={anosMultiplos} />
+                  </div>
+                )}
+
+                <TabelaProdutos produtos={produtosOrdenados} busca={buscaProd} mesesSel={mesesSel}
+                  mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos}
+                  produtoSelecionado={produtoSelecionado} onSelecionar={setProdutoSelecionado} />
+              </div>
+            )}
+
+            {/* ── Tabela produtos — print (sempre) + tela sem multi-meses ── */}
+            <div className={mostrarMeses ? "only-print" : ""}>
+              <Secao num={mostrarMeses ? "09" : "05"} titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
+                <TabelaProdutos produtos={calc.produtos} busca="" mesesSel={mesesSel}
+                  mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} />
+              </Secao>
+            </div>
+
+            {mostrarMeses && (
+              <Secao num="10" titulo="Maiores variações — último mês vs anterior">
+                <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
+              </Secao>
+            )}
+          </div>
+
+          {/* ── Rodapé ── */}
+          <div className="px-8 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs text-slate-400">
+            <span className="font-semibold text-slate-500">Ferramentas São Romão</span>
+            <span>{periodoTexto}</span>
+            <span>Emitido em {new Date().toLocaleDateString("pt-BR")}</span>
           </div>
         </div>
       )}
@@ -482,199 +570,407 @@ export default function RelatoriosPage() {
   );
 }
 
-/* ============================ Sub-componentes ============================ */
+/* ═════════════════════════ Sub-componentes ═════════════════════════ */
 
-function Resumo({ rotulo, valor }: { rotulo: string; valor: string }) {
+function SecaoHeader({ num, titulo }: { num: string; titulo: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 p-3 print-avoid">
-      <div className="text-sm uppercase tracking-wide text-slate-400">
-        {rotulo}
-      </div>
-      <div className="text-3xl font-bold text-slate-900 mt-1">{valor}</div>
+    <div className="flex items-center gap-3 mb-4">
+      <span className="text-xs font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded tabular-nums">{num}</span>
+      <h3 className="text-base font-bold text-slate-900 tracking-tight">{titulo}</h3>
     </div>
   );
 }
 
-function Secao({
-  titulo,
-  children,
-}: {
-  titulo: string;
-  children: React.ReactNode;
-}) {
+function Secao({ num, titulo, children }: { num: string; titulo: string; children: React.ReactNode }) {
   return (
-    <div className="mb-7 print-avoid">
-      <h3 className="font-bold text-slate-800 mb-2 text-xl">{titulo}</h3>
+    <div className="print-avoid">
+      <SecaoHeader num={num} titulo={titulo} />
       {children}
     </div>
   );
 }
 
+const COR_INSIGHT: Record<string, string> = {
+  azul:     "border-blue-400   bg-blue-50/60   text-blue-900",
+  verde:    "border-emerald-400 bg-emerald-50/60 text-emerald-900",
+  vermelho: "border-red-400    bg-red-50/60    text-red-900",
+  amarelo:  "border-amber-400  bg-amber-50/60  text-amber-900",
+  roxo:     "border-violet-400 bg-violet-50/60 text-violet-900",
+};
+
+function Insight({ cor, children }: { cor: string; children: React.ReactNode }) {
+  return (
+    <div className={`border-l-4 rounded-r-lg pl-4 pr-4 py-3 text-sm leading-relaxed ${COR_INSIGHT[cor]}`}>
+      {children}
+    </div>
+  );
+}
+
+function KPI({ rotulo, valor, destaque = false }: { rotulo: string; valor: string; destaque?: boolean }) {
+  return (
+    <div className={`rounded-xl border p-4 ${destaque ? "border-slate-900 bg-slate-900" : "border-slate-200 bg-white"}`}>
+      <div className={`text-xs uppercase tracking-widest font-semibold mb-2 ${destaque ? "text-slate-400" : "text-slate-400"}`}>{rotulo}</div>
+      <div className={`text-3xl font-bold tabular-nums ${destaque ? "text-white" : "text-slate-900"}`}>{valor}</div>
+    </div>
+  );
+}
+
 function Variacao({ atual, anterior }: { atual: number; anterior: number | null }) {
-  if (anterior === null) return <span className="text-slate-400">—</span>;
-  if (anterior === 0)
-    return <span className="text-slate-500">{atual > 0 ? "novo" : "—"}</span>;
+  if (anterior === null) return <span className="text-slate-300">—</span>;
+  if (anterior === 0) return <span className="text-slate-400 text-xs">{atual > 0 ? "novo" : "—"}</span>;
   const pct = (atual - anterior) / anterior;
   const pos = pct >= 0;
   return (
-    <span
-      className={`font-medium tabular-nums ${
-        pos ? "text-green-600" : "text-red-600"
-      }`}
-    >
+    <span className={`text-xs font-bold tabular-nums ${pos ? "text-emerald-600" : "text-red-600"}`}>
       {pos ? "▲" : "▼"} {formatPercent(Math.abs(pct))}
     </span>
   );
 }
 
-function TabelaSupervisor({
-  chaves,
-  totalPorSup,
-  totalGeral,
-  nomeSup,
-  corSup,
-}: {
-  chaves: string[];
-  totalPorSup: Map<string, number>;
-  totalGeral: number;
-  nomeSup: (k: string) => string;
-  corSup: (k: string) => string;
+/* ── Gráfico de evolução ── */
+function GraficoEvolucao({ porMes, anosMultiplos, slope, mediaMensal }: {
+  porMes: { info: MesInfo; total: number }[];
+  anosMultiplos: boolean; slope: number; mediaMensal: number;
 }) {
+  const vals = porMes.map((pm) => pm.total);
+  const n = vals.length;
+  if (n === 0) return null;
+  const maxVal = Math.max(...vals, 1);
+  const W = 580, H = 210, PL = 66, PR = 14, PT = 32, PB = 40;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const slotW = cW / n;
+  const barW  = Math.min(slotW * 0.58, 66);
+  const cx = (i: number) => PL + i * slotW + slotW / 2;
+  const cy = (v: number) => PT + cH * (1 - Math.max(0, v) / maxVal);
+  const maxI   = vals.indexOf(Math.max(...vals));
+  const mediaY = cy(mediaMensal);
+  const xMed   = (n - 1) / 2;
+  const trendPts = vals.map((_, i) => `${cx(i)},${cy(mediaMensal + slope * (i - xMed))}`).join(" ");
+
   return (
-    <table className="w-full text-base">
+    <div>
+      <div className="overflow-x-auto mb-2">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ minWidth: Math.max(320, n * 58) }}>
+          <rect x={PL} y={PT} width={cW} height={cH} fill="#f8fafc" rx={3} />
+          {[0.25, 0.5, 0.75, 1].map((pct) => {
+            const y = PT + cH * (1 - pct);
+            return (
+              <g key={pct}>
+                <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="#e2e8f0" strokeWidth={1} />
+                <text x={PL - 6} y={y + 3.5} textAnchor="end" fontSize={9} fill="#94a3b8" fontFamily="monospace">{fmtK(Math.round(maxVal * pct))}</text>
+              </g>
+            );
+          })}
+          <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="#cbd5e1" strokeWidth={1.5} />
+          {vals.map((v, i) => {
+            const bh = Math.max(2, (v / maxVal) * cH);
+            const bx = cx(i) - barW / 2;
+            const by = PT + cH - bh;
+            const best = i === maxI;
+            return (
+              <g key={i}>
+                <rect x={bx} y={by} width={barW} height={bh} fill={best ? "#0f172a" : "#3b82f6"} rx={3} />
+                <text x={cx(i)} y={by - 5} textAnchor="middle" fontSize={8.5} fill={best ? "#0f172a" : "#475569"} fontWeight={600}>{fmtK(v)}</text>
+                <text x={cx(i)} y={PT + cH + 16} textAnchor="middle" fontSize={9.5} fill="#64748b" fontWeight={500}>
+                  {nomeMesAbrev(porMes[i].info.mes)}{anosMultiplos ? `/${String(porMes[i].info.ano).slice(-2)}` : ""}
+                </text>
+              </g>
+            );
+          })}
+          <line x1={PL} y1={mediaY} x2={W - PR} y2={mediaY} stroke="#f59e0b" strokeWidth={1.5} strokeDasharray="4,3" />
+          <rect x={PL + 4} y={mediaY - 12} width={40} height={14} rx={3} fill="#fef3c7" />
+          <text x={PL + 8} y={mediaY - 2} fontSize={8} fill="#d97706" fontWeight={700}>média</text>
+          {n >= 3 && (
+            <polyline points={trendPts} fill="none" stroke={slope >= 0 ? "#10b981" : "#f43f5e"}
+              strokeWidth={2.5} strokeDasharray="6,3" strokeLinecap="round" opacity={0.85} />
+          )}
+        </svg>
+      </div>
+
+      <div className="flex flex-wrap gap-4 mb-4 text-xs text-slate-500">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block w-5 border-t-2 border-dashed border-amber-400" />
+          Média: {formatNumero(mediaMensal)}
+        </span>
+        {n >= 3 && (
+          <span className="flex items-center gap-1.5">
+            <span className={`inline-block w-5 border-t-2 border-dashed ${slope >= 0 ? "border-emerald-500" : "border-rose-500"}`} />
+            Tendência: {slope >= 0 ? "crescente" : "decrescente"} ({slope >= 0 ? "+" : ""}{formatNumero(Math.round(slope))} peças/mês)
+          </span>
+        )}
+      </div>
+
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b-2 border-slate-200">
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Mês</th>
+            <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-32">Produção</th>
+            <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Variação</th>
+            <th className="py-2 w-40" />
+          </tr>
+        </thead>
+        <tbody>
+          {porMes.map((pm, i) => {
+            const ant = i > 0 ? porMes[i - 1].total : null;
+            const best = i === vals.indexOf(Math.max(...vals));
+            return (
+              <tr key={pm.info.comp} className={`border-b border-slate-100 ${best ? "bg-amber-50/40" : ""}`}>
+                <td className="py-2 font-medium text-slate-700">
+                  {nomeMes(pm.info.mes).replace(/^./, (c) => c.toUpperCase())}
+                  {anosMultiplos ? <span className="text-slate-400 font-normal"> / {pm.info.ano}</span> : ""}
+                  {best && <span className="ml-2 text-xs text-amber-600 font-bold bg-amber-100 px-1.5 py-0.5 rounded">melhor</span>}
+                </td>
+                <td className="py-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(pm.total)}</td>
+                <td className="py-2 text-right"><Variacao atual={pm.total} anterior={ant} /></td>
+                <td className="py-2 pl-3">
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full rounded-full bg-blue-400" style={{ width: `${(pm.total / Math.max(...porMes.map((x) => x.total), 1)) * 100}%` }} />
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ── Gráfico produto individual ── */
+function GraficoProduto({ produto, mesesSel, anosMultiplos }: {
+  produto: LinhaProduto; mesesSel: MesInfo[]; anosMultiplos: boolean;
+}) {
+  const vals = produto.porMes;
+  const n = vals.length;
+  if (n === 0) return null;
+  const media = Math.round(vals.reduce((s, v) => s + v, 0) / n);
+  const maxVal = Math.max(...vals, 1);
+  const xMed = (n - 1) / 2;
+  const num2 = vals.reduce((s, v, i) => s + (i - xMed) * (v - media), 0);
+  const den2 = vals.reduce((s, _, i) => s + (i - xMed) ** 2, 0);
+  const slope = den2 !== 0 ? num2 / den2 : 0;
+  const cv   = media > 0 ? Math.sqrt(vals.reduce((s, v) => s + (v - media) ** 2, 0) / n) / media : 0;
+  const maxI = vals.indexOf(Math.max(...vals));
+  const W = 560, H = 190, PL = 62, PR = 12, PT = 28, PB = 36;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const slotW = cW / n, barW = Math.min(slotW * 0.58, 66);
+  const cx = (i: number) => PL + i * slotW + slotW / 2;
+  const cy = (v: number) => PT + cH * (1 - Math.max(0, v) / maxVal);
+  const mediaY = cy(media);
+  const trendPts = vals.map((_, i) => `${cx(i)},${cy(media + slope * (i - xMed))}`).join(" ");
+  const estab = cv < 0.1 ? "Muito estável" : cv < 0.2 ? "Variação moderada" : "Alta variabilidade";
+
+  return (
+    <div>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
+        {[
+          { label: "Média mensal",    valor: formatNumero(media),                            cor: "" },
+          { label: "Tendência",       valor: `${slope >= 0 ? "+" : ""}${formatNumero(Math.round(slope))}/mês`, cor: slope >= 0 ? "text-emerald-600" : "text-red-600" },
+          { label: "Melhor mês",      valor: nomeMes(mesesSel[maxI].mes).replace(/^./, (c) => c.toUpperCase()), cor: "" },
+          { label: "Consistência",    valor: estab,                                          cor: "" },
+          { label: "Total no período",valor: formatNumero(produto.total),                    cor: "" },
+        ].map(({ label, valor, cor }) => (
+          <div key={label} className="bg-slate-50 rounded-lg p-3 border border-slate-100">
+            <div className="text-xs text-slate-400 uppercase tracking-wider">{label}</div>
+            <div className={`font-bold text-slate-900 mt-1 ${cor}`}>{valor}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="overflow-x-auto mb-3">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ minWidth: Math.max(280, n * 54) }}>
+          <rect x={PL} y={PT} width={cW} height={cH} fill="#f8fafc" rx={3} />
+          {[0.25, 0.5, 0.75, 1].map((pct) => {
+            const y = PT + cH * (1 - pct);
+            return (
+              <g key={pct}>
+                <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="#e2e8f0" strokeWidth={1} />
+                <text x={PL - 5} y={y + 3.5} textAnchor="end" fontSize={9} fill="#94a3b8" fontFamily="monospace">{fmtK(Math.round(maxVal * pct))}</text>
+              </g>
+            );
+          })}
+          <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="#cbd5e1" strokeWidth={1.5} />
+          {vals.map((v, i) => {
+            const bh = Math.max(2, (v / maxVal) * cH);
+            const bx = cx(i) - barW / 2, by = PT + cH - bh;
+            return (
+              <g key={i}>
+                <rect x={bx} y={by} width={barW} height={bh} fill={i === maxI ? "#0f172a" : "#3b82f6"} rx={3} />
+                <text x={cx(i)} y={by - 4} textAnchor="middle" fontSize={8.5} fill="#475569" fontWeight={600}>{fmtK(v)}</text>
+                <text x={cx(i)} y={PT + cH + 15} textAnchor="middle" fontSize={9.5} fill="#64748b">
+                  {nomeMesAbrev(mesesSel[i].mes)}{anosMultiplos ? `/${String(mesesSel[i].ano).slice(-2)}` : ""}
+                </text>
+              </g>
+            );
+          })}
+          <line x1={PL} y1={mediaY} x2={W - PR} y2={mediaY} stroke="#f59e0b" strokeWidth={1.5} strokeDasharray="4,3" />
+          {n >= 3 && (
+            <polyline points={trendPts} fill="none" stroke={slope >= 0 ? "#10b981" : "#f43f5e"}
+              strokeWidth={2} strokeDasharray="6,3" strokeLinecap="round" opacity={0.85} />
+          )}
+        </svg>
+      </div>
+
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b-2 border-slate-200">
+            <th className="py-1.5 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Mês</th>
+            <th className="py-1.5 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Produção</th>
+            <th className="py-1.5 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">vs anterior</th>
+          </tr>
+        </thead>
+        <tbody>
+          {vals.map((v, i) => (
+            <tr key={i} className="border-b border-slate-100">
+              <td className="py-1.5 text-slate-700">{nomeMes(mesesSel[i].mes).replace(/^./, (c) => c.toUpperCase())}{anosMultiplos ? ` / ${mesesSel[i].ano}` : ""}</td>
+              <td className="py-1.5 text-right tabular-nums font-bold text-slate-900">{formatNumero(v)}</td>
+              <td className="py-1.5 text-right"><Variacao atual={v} anterior={i > 0 ? vals[i - 1] : null} /></td>
+            </tr>
+          ))}
+          <tr className="border-t-2 border-slate-200 bg-slate-50">
+            <td className="py-1.5 text-xs uppercase tracking-wider font-bold text-slate-400">Média</td>
+            <td className="py-1.5 text-right tabular-nums font-bold text-slate-900">{formatNumero(media)}</td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ── Donut supervisores ── */
+function DonutSupervisores({ chaves, totalPorSup, totalGeral, corSup }: {
+  chaves: string[]; totalPorSup: Map<string, number>; totalGeral: number; corSup: (k: string) => string;
+}) {
+  const r = 36, stroke = 14, circum = 2 * Math.PI * r;
+  let offset = 0;
+  const segs = chaves.map((k) => {
+    const pct = totalGeral > 0 ? (totalPorSup.get(k) ?? 0) / totalGeral : 0;
+    const seg = { k, pct, offset }; offset += pct; return seg;
+  });
+  return (
+    <svg viewBox="0 0 100 100" style={{ width: 136, height: 136, flexShrink: 0 }}>
+      <circle cx={50} cy={50} r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
+      {segs.map((s) => (
+        <circle key={s.k} cx={50} cy={50} r={r} fill="none"
+          stroke={corSup(s.k)} strokeWidth={stroke - 1}
+          strokeDasharray={`${s.pct * circum} ${circum}`}
+          strokeDashoffset={-(s.offset * circum)}
+          transform="rotate(-90 50 50)" />
+      ))}
+      <text x={50} y={46} textAnchor="middle" fontSize={7} fill="#94a3b8" fontWeight={700} letterSpacing={0.5}>TOTAL</text>
+      <text x={50} y={58} textAnchor="middle" fontSize={10.5} fontWeight="bold" fill="#0f172a">{fmtK(totalGeral)}</text>
+    </svg>
+  );
+}
+
+/* ── Sparkline ── */
+function Sparkline({ valores, cor }: { valores: number[]; cor: string }) {
+  if (valores.length < 2) return <span className="text-slate-200 text-xs">—</span>;
+  const max = Math.max(...valores, 1), min = Math.min(...valores, 0);
+  const range = max - min || 1;
+  const W = 64, H = 22;
+  const pts = valores.map((v, i) => `${(i / (valores.length - 1)) * W},${H - ((v - min) / range) * (H - 4) - 2}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: W, height: H }}>
+      <polyline points={pts} fill="none" stroke={cor} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/* ── Tabela supervisor ── */
+function TabelaSupervisor({ chaves, totalPorSup, totalGeral, nomeSup, corSup, porMes }: {
+  chaves: string[]; totalPorSup: Map<string, number>; totalGeral: number;
+  nomeSup: (k: string) => string; corSup: (k: string) => string;
+  porMes?: { info: MesInfo; porSup: Map<string, number>; total: number }[];
+}) {
+  const temTend = porMes && porMes.length >= 2;
+  return (
+    <table className="w-full text-sm">
       <thead>
-        <tr className="text-left text-slate-500 border-b border-slate-200">
-          <th className="py-2">Supervisor</th>
-          <th className="py-2 text-right w-32">Total</th>
-          <th className="py-2 text-right w-28">Participação</th>
-          <th className="py-2 w-48"></th>
+        <tr className="border-b-2 border-slate-200">
+          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+          <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Total</th>
+          <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-20">Part.</th>
+          <th className="py-2 w-32" />
+          {temTend && <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-20">Tendência</th>}
         </tr>
       </thead>
       <tbody>
         {chaves.map((k) => {
           const total = totalPorSup.get(k) ?? 0;
-          const pct = totalGeral > 0 ? total / totalGeral : 0;
+          const pct   = totalGeral > 0 ? total / totalGeral : 0;
+          const vals  = porMes ? porMes.map((pm) => pm.porSup.get(k) ?? 0) : [];
           return (
             <tr key={k} className="border-b border-slate-100">
               <td className="py-2">
                 <span className="inline-flex items-center gap-2">
-                  <span
-                    className="w-3 h-3 rounded-full"
-                    style={{ backgroundColor: corSup(k) }}
-                  />
-                  <span className={k === SEM ? "text-red-600 font-medium" : ""}>
-                    {nomeSup(k)}
-                  </span>
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: corSup(k) }} />
+                  <span className={`font-medium ${k === SEM ? "text-red-600" : "text-slate-800"}`}>{nomeSup(k)}</span>
                 </span>
               </td>
-              <td className="py-2 text-right tabular-nums font-semibold">
-                {formatNumero(total)}
-              </td>
-              <td className="py-2 text-right tabular-nums text-slate-600">
-                {formatPercent(pct)}
-              </td>
-              <td className="py-2">
-                <div className="h-3 rounded bg-slate-100 overflow-hidden">
-                  <div
-                    className="h-full rounded"
-                    style={{ width: `${pct * 100}%`, backgroundColor: corSup(k) }}
-                  />
+              <td className="py-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(total)}</td>
+              <td className="py-2 text-right tabular-nums text-xs font-bold text-slate-500">{formatPercent(pct)}</td>
+              <td className="py-2 pl-2">
+                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div className="h-full rounded-full" style={{ width: `${pct * 100}%`, backgroundColor: corSup(k) }} />
                 </div>
               </td>
+              {temTend && <td className="py-2 text-right"><Sparkline valores={vals} cor={corSup(k)} /></td>}
             </tr>
           );
         })}
-        <tr className="font-bold text-slate-900">
-          <td className="py-2">TOTAL</td>
-          <td className="py-2 text-right tabular-nums">
-            {formatNumero(totalGeral)}
-          </td>
-          <td className="py-2 text-right">100%</td>
-          <td></td>
+        <tr className="border-t-2 border-slate-300 bg-slate-50">
+          <td className="py-2 text-xs uppercase tracking-wider font-bold text-slate-900">Total</td>
+          <td className="py-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(totalGeral)}</td>
+          <td className="py-2 text-right text-xs font-bold text-slate-500">100%</td>
+          <td />{temTend && <td />}
         </tr>
       </tbody>
     </table>
   );
 }
 
-function TabelaEvolucao({
-  porMes,
-  anosMultiplos,
-}: {
-  porMes: { info: MesInfo; total: number }[];
-  anosMultiplos: boolean;
+/* ── Top produtos ── */
+function TabelaTopProdutos({ itens, nomeSup, corSup, totalGeral }: {
+  itens: LinhaProduto[]; nomeSup: (k: string) => string; corSup: (k: string) => string; totalGeral: number;
 }) {
-  const maxTotal = Math.max(...porMes.map((x) => x.total), 1);
+  const maxProd = Math.max(...itens.map((i) => i.total), 1);
   return (
-    <table className="w-full text-base">
+    <table className="w-full text-sm">
       <thead>
-        <tr className="text-left text-slate-500 border-b border-slate-200">
-          <th className="py-2">Mês</th>
-          <th className="py-2 text-right w-32">Produção</th>
-          <th className="py-2 text-right w-36">Variação</th>
-          <th className="py-2 w-48"></th>
-        </tr>
-      </thead>
-      <tbody>
-        {porMes.map((pm, i) => {
-          const ant = i > 0 ? porMes[i - 1].total : null;
-          return (
-            <tr key={pm.info.comp} className="border-b border-slate-100">
-              <td className="py-2">
-                {nomeMes(pm.info.mes).replace(/^./, (c) => c.toUpperCase())}
-                {anosMultiplos ? ` / ${pm.info.ano}` : ""}
-              </td>
-              <td className="py-2 text-right tabular-nums font-semibold">
-                {formatNumero(pm.total)}
-              </td>
-              <td className="py-2 text-right">
-                <Variacao atual={pm.total} anterior={ant} />
-              </td>
-              <td className="py-2">
-                <div className="h-3 rounded bg-slate-100 overflow-hidden">
-                  <div
-                    className="h-full rounded bg-brand-500"
-                    style={{ width: `${(pm.total / maxTotal) * 100}%` }}
-                  />
-                </div>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}
-
-function TabelaTopProdutos({
-  itens,
-  nomeSup,
-}: {
-  itens: LinhaProduto[];
-  nomeSup: (k: string) => string;
-}) {
-  return (
-    <table className="w-full text-base">
-      <thead>
-        <tr className="text-left text-slate-500 border-b border-slate-200">
-          <th className="py-2 w-8">#</th>
-          <th className="py-2">Produto</th>
-          <th className="py-2">Supervisor</th>
-          <th className="py-2 text-right w-32">Produção</th>
+        <tr className="border-b-2 border-slate-200">
+          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-8">#</th>
+          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Produto</th>
+          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+          <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Produção</th>
+          <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-16">Part.</th>
+          <th className="py-2 w-28" />
         </tr>
       </thead>
       <tbody>
         {itens.map((it, i) => (
-          <tr key={it.cod} className="border-b border-slate-100">
-            <td className="py-1.5 text-slate-400">{i + 1}</td>
-            <td className="py-1.5">{it.produto}</td>
-            <td className="py-1.5">
-              <span className={it.supKey === SEM ? "text-red-600" : "text-slate-600"}>
-                {nomeSup(it.supKey)}
+          <tr key={it.cod} className={`border-b border-slate-100 ${i === 0 ? "bg-amber-50/40" : ""}`}>
+            <td className="py-2 tabular-nums text-xs">
+              {i === 0
+                ? <span className="font-bold text-amber-500">1º</span>
+                : <span className="text-slate-400 font-medium">{i + 1}º</span>}
+            </td>
+            <td className="py-2 font-medium text-slate-800">{it.produto}</td>
+            <td className="py-2">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: corSup(it.supKey) }} />
+                <span className="text-slate-500 text-xs">{nomeSup(it.supKey)}</span>
               </span>
             </td>
-            <td className="py-1.5 text-right tabular-nums font-semibold">
-              {formatNumero(it.total)}
+            <td className="py-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(it.total)}</td>
+            <td className="py-2 text-right tabular-nums text-xs font-semibold text-slate-400">
+              {totalGeral > 0 ? formatPercent(it.total / totalGeral) : "—"}
+            </td>
+            <td className="py-2 pl-2">
+              <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full rounded-full bg-blue-400" style={{ width: `${(it.total / maxProd) * 100}%` }} />
+              </div>
             </td>
           </tr>
         ))}
@@ -683,174 +979,59 @@ function TabelaTopProdutos({
   );
 }
 
-function MatrizMeses({
-  linhasChave,
-  rotulo,
-  cor,
-  destaqueVermelho,
-  valor,
-  totalLinha,
-  mesesSel,
-  porMesTotal,
-  totalGeral,
-  anosMultiplos,
-  mostrarVariacao = false,
-}: {
-  linhasChave: string[];
-  rotulo: (k: string) => string;
-  cor: (k: string) => string;
-  destaqueVermelho: (k: string) => boolean;
-  valor: (k: string, idx: number) => number;
-  totalLinha: (k: string) => number;
-  mesesSel: MesInfo[];
-  porMesTotal: number[];
-  totalGeral: number;
-  anosMultiplos: boolean;
-  mostrarVariacao?: boolean;
-}) {
-  const ult = mesesSel.length - 1;
-  const temVar = mostrarVariacao && mesesSel.length >= 2;
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm md:text-base">
-        <thead>
-          <tr className="text-slate-500 border-b border-slate-300">
-            <th className="py-2 text-left">Supervisor</th>
-            {mesesSel.map((m) => (
-              <th key={m.comp} className="py-2 text-right px-2">
-                {nomeMesAbrev(m.mes)}
-                {anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}
-              </th>
-            ))}
-            <th className="py-2 text-right px-2 font-semibold">Total</th>
-            {temVar && <th className="py-2 text-right px-2">Var.</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {linhasChave.map((k) => (
-            <tr key={k} className="border-b border-slate-100">
-              <td className="py-1.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: cor(k) }}
-                  />
-                  <span className={destaqueVermelho(k) ? "text-red-600" : ""}>
-                    {rotulo(k)}
-                  </span>
-                </span>
-              </td>
-              {mesesSel.map((m, idx) => (
-                <td key={m.comp} className="py-1.5 px-2 text-right tabular-nums text-slate-600">
-                  {formatNumero(valor(k, idx))}
-                </td>
-              ))}
-              <td className="py-1.5 px-2 text-right tabular-nums font-semibold">
-                {formatNumero(totalLinha(k))}
-              </td>
-              {temVar && (
-                <td className="py-1.5 px-2 text-right whitespace-nowrap">
-                  <Variacao atual={valor(k, ult)} anterior={valor(k, ult - 1)} />
-                </td>
-              )}
-            </tr>
-          ))}
-          <tr className="font-bold text-slate-900 border-t-2 border-slate-300">
-            <td className="py-2">TOTAL</td>
-            {mesesSel.map((m, idx) => (
-              <td key={m.comp} className="py-2 px-2 text-right tabular-nums">
-                {formatNumero(porMesTotal[idx])}
-              </td>
-            ))}
-            <td className="py-2 px-2 text-right tabular-nums">
-              {formatNumero(totalGeral)}
-            </td>
-            {temVar && (
-              <td className="py-2 px-2 text-right whitespace-nowrap">
-                <Variacao
-                  atual={porMesTotal[ult]}
-                  anterior={porMesTotal[ult - 1]}
-                />
-              </td>
-            )}
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function TabelaProdutos({
-  produtos,
-  busca,
-  mesesSel,
-  mostrarMeses,
-  nomeSup,
-  corSup,
-  anosMultiplos,
-}: {
-  produtos: LinhaProduto[];
-  busca: string;
-  mesesSel: MesInfo[];
-  mostrarMeses: boolean;
-  nomeSup: (k: string) => string;
-  corSup: (k: string) => string;
-  anosMultiplos: boolean;
+/* ── Tabela produtos com filtro e seleção ── */
+function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corSup, anosMultiplos, produtoSelecionado, onSelecionar }: {
+  produtos: LinhaProduto[]; busca: string; mesesSel: MesInfo[]; mostrarMeses: boolean;
+  nomeSup: (k: string) => string; corSup: (k: string) => string; anosMultiplos: boolean;
+  produtoSelecionado?: string | null; onSelecionar?: (cod: string | null) => void;
 }) {
   const termo = busca.trim().toLowerCase();
-  const lista = termo
-    ? produtos.filter((p) =>
-        `${p.cod} ${p.produto}`.toLowerCase().includes(termo)
-      )
-    : produtos;
+  const lista = termo ? produtos.filter((p) => `${p.cod} ${p.produto}`.toLowerCase().includes(termo)) : produtos;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm md:text-base">
+      <table className="w-full text-sm">
         <thead>
-          <tr className="text-slate-500 border-b border-slate-300 text-left">
-            <th className="py-2 w-16">Cód.</th>
-            <th className="py-2">Produto</th>
-            <th className="py-2">Supervisor</th>
-            {mostrarMeses &&
-              mesesSel.map((m) => (
-                <th key={m.comp} className="py-2 text-right px-2">
-                  {nomeMesAbrev(m.mes)}
-                  {anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}
-                </th>
-              ))}
-            <th className="py-2 text-right px-2 font-semibold">Total</th>
+          <tr className="border-b-2 border-slate-200">
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-14">Cód.</th>
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Produto</th>
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+            {mostrarMeses && mesesSel.map((m) => (
+              <th key={m.comp} className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                {nomeMesAbrev(m.mes)}{anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}
+              </th>
+            ))}
+            <th className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-900 font-bold">Total</th>
+            {onSelecionar && <th className="py-2 w-8" />}
           </tr>
         </thead>
         <tbody>
-          {lista.map((p) => (
-            <tr key={p.cod} className="border-b border-slate-100">
-              <td className="py-1.5 font-mono text-slate-400">{p.cod}</td>
-              <td className="py-1.5">{p.produto}</td>
-              <td className="py-1.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: corSup(p.supKey) }}
-                  />
-                  <span className={p.supKey === SEM ? "text-red-600" : "text-slate-600"}>
-                    {nomeSup(p.supKey)}
+          {lista.map((p, idx) => {
+            const sel = p.cod === produtoSelecionado;
+            return (
+              <tr key={p.cod}
+                className={`border-b border-slate-100 transition-colors ${onSelecionar ? "cursor-pointer hover:bg-blue-50/40" : ""} ${sel ? "bg-blue-50" : idx % 2 !== 0 ? "bg-slate-50/40" : ""}`}
+                onClick={onSelecionar ? () => onSelecionar(sel ? null : p.cod) : undefined}>
+                <td className="py-1.5 font-mono text-slate-300 text-xs">{p.cod}</td>
+                <td className="py-1.5 font-medium text-slate-800">{p.produto}</td>
+                <td className="py-1.5">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: corSup(p.supKey) }} />
+                    <span className={`text-xs ${p.supKey === SEM ? "text-red-600 font-medium" : "text-slate-500"}`}>{nomeSup(p.supKey)}</span>
                   </span>
-                </span>
-              </td>
-              {mostrarMeses &&
-                p.porMes.map((v, idx) => (
-                  <td key={idx} className="py-1.5 px-2 text-right tabular-nums text-slate-600">
-                    {formatNumero(v)}
-                  </td>
+                </td>
+                {mostrarMeses && p.porMes.map((v, i) => (
+                  <td key={i} className="py-1.5 px-2 text-right tabular-nums text-slate-500 text-xs">{formatNumero(v)}</td>
                 ))}
-              <td className="py-1.5 px-2 text-right tabular-nums font-semibold">
-                {formatNumero(p.total)}
-              </td>
-            </tr>
-          ))}
+                <td className="py-1.5 px-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(p.total)}</td>
+                {onSelecionar && (
+                  <td className="py-1.5 px-1 text-center text-slate-300 hover:text-blue-500 transition-colors text-sm" title="Ver gráfico">↗</td>
+                )}
+              </tr>
+            );
+          })}
           {lista.length === 0 && (
             <tr>
-              <td colSpan={mostrarMeses ? mesesSel.length + 4 : 4} className="py-6 text-center text-slate-400">
+              <td colSpan={mostrarMeses ? mesesSel.length + 4 : 4} className="py-8 text-center text-slate-400 text-sm">
                 Nenhum produto encontrado.
               </td>
             </tr>
@@ -861,13 +1042,70 @@ function TabelaProdutos({
   );
 }
 
-function Variacoes({
-  produtos,
-  nomeSup,
-}: {
-  produtos: LinhaProduto[];
-  nomeSup: (k: string) => string;
+/* ── Matriz meses ── */
+function MatrizMeses({ linhasChave, rotulo, cor, destaqueVermelho, valor, totalLinha, mesesSel, porMesTotal, totalGeral, anosMultiplos, mostrarVariacao = false }: {
+  linhasChave: string[]; rotulo: (k: string) => string; cor: (k: string) => string;
+  destaqueVermelho: (k: string) => boolean; valor: (k: string, idx: number) => number;
+  totalLinha: (k: string) => number; mesesSel: MesInfo[]; porMesTotal: number[];
+  totalGeral: number; anosMultiplos: boolean; mostrarVariacao?: boolean;
 }) {
+  const ult = mesesSel.length - 1;
+  const temVar = mostrarVariacao && mesesSel.length >= 2;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b-2 border-slate-200">
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+            {mesesSel.map((m) => (
+              <th key={m.comp} className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-400 font-semibold">
+                {nomeMesAbrev(m.mes)}{anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}
+              </th>
+            ))}
+            <th className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-900 font-bold">Total</th>
+            {temVar && <th className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-400 font-semibold">Var.</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {linhasChave.map((k, idx) => (
+            <tr key={k} className={`border-b border-slate-100 ${idx % 2 !== 0 ? "bg-slate-50/40" : ""}`}>
+              <td className="py-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cor(k) }} />
+                  <span className={`font-medium ${destaqueVermelho(k) ? "text-red-600" : "text-slate-800"}`}>{rotulo(k)}</span>
+                </span>
+              </td>
+              {mesesSel.map((m, i) => (
+                <td key={m.comp} className="py-2 px-2 text-right tabular-nums text-slate-600 text-xs">{formatNumero(valor(k, i))}</td>
+              ))}
+              <td className="py-2 px-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(totalLinha(k))}</td>
+              {temVar && (
+                <td className="py-2 px-2 text-right whitespace-nowrap">
+                  <Variacao atual={valor(k, ult)} anterior={valor(k, ult - 1)} />
+                </td>
+              )}
+            </tr>
+          ))}
+          <tr className="border-t-2 border-slate-300 bg-slate-50">
+            <td className="py-2 text-xs uppercase tracking-wider font-bold text-slate-900">Total</td>
+            {mesesSel.map((m, i) => (
+              <td key={m.comp} className="py-2 px-2 text-right tabular-nums font-bold text-slate-900 text-xs">{formatNumero(porMesTotal[i])}</td>
+            ))}
+            <td className="py-2 px-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(totalGeral)}</td>
+            {temVar && (
+              <td className="py-2 px-2 text-right whitespace-nowrap">
+                <Variacao atual={porMesTotal[ult]} anterior={porMesTotal[ult - 1]} />
+              </td>
+            )}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ── Variações extremas ── */
+function Variacoes({ produtos, nomeSup }: { produtos: LinhaProduto[]; nomeSup: (k: string) => string }) {
   const comDelta = produtos
     .filter((p) => p.porMes.length >= 2)
     .map((p) => {
@@ -875,40 +1113,24 @@ function Variacoes({
       const ant = p.porMes[p.porMes.length - 2];
       return { ...p, ult, ant, delta: ult - ant };
     });
-  const altas = [...comDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
+  const altas  = [...comDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
   const quedas = [...comDelta].sort((a, b) => a.delta - b.delta).slice(0, 5);
 
-  const Bloco = ({
-    titulo,
-    itens,
-    positivo,
-  }: {
-    titulo: string;
-    itens: typeof comDelta;
-    positivo: boolean;
-  }) => (
+  const Bloco = ({ titulo, itens, positivo }: { titulo: string; itens: typeof comDelta; positivo: boolean }) => (
     <div className="flex-1">
-      <div className="font-semibold text-slate-700 mb-1">{titulo}</div>
+      <div className={`text-xs font-bold uppercase tracking-widest mb-3 pb-2 border-b-2 ${positivo ? "text-emerald-700 border-emerald-200" : "text-red-700 border-red-200"}`}>{titulo}</div>
       <table className="w-full text-sm">
         <tbody>
-          {itens.map((p) => (
+          {itens.map((p, i) => (
             <tr key={p.cod} className="border-b border-slate-100">
-              <td className="py-1.5">{p.produto}</td>
-              <td
-                className={`py-1.5 text-right tabular-nums font-semibold ${
-                  positivo ? "text-green-600" : "text-red-600"
-                }`}
-              >
-                {positivo ? "▲ +" : "▼ "}
-                {formatNumero(p.delta)}
+              <td className="py-1.5 text-slate-400 text-xs w-5">{i + 1}.</td>
+              <td className="py-1.5 font-medium text-slate-700">{p.produto}</td>
+              <td className={`py-1.5 text-right tabular-nums font-bold ${positivo ? "text-emerald-600" : "text-red-600"}`}>
+                {positivo ? "+" : ""}{formatNumero(p.delta)}
               </td>
             </tr>
           ))}
-          {itens.length === 0 && (
-            <tr>
-              <td className="py-3 text-slate-400">Sem dados.</td>
-            </tr>
-          )}
+          {itens.length === 0 && <tr><td className="py-3 text-slate-400 text-sm" colSpan={3}>Sem dados suficientes.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -917,68 +1139,46 @@ function Variacoes({
   return (
     <div className="flex flex-col md:flex-row gap-6">
       <Bloco titulo="Maiores altas" itens={altas} positivo />
+      <div className="hidden md:block w-px bg-slate-200" />
       <Bloco titulo="Maiores quedas" itens={quedas} positivo={false} />
     </div>
   );
 }
 
-function EvolucaoSupervisores({
-  chaves,
-  porMes,
-  nomeSup,
-  corSup,
-  anosMultiplos,
-}: {
+/* ── Evolução supervisor ── */
+function EvolucaoSupervisores({ chaves, porMes, nomeSup, corSup, anosMultiplos }: {
   chaves: string[];
   porMes: { info: MesInfo; porSup: Map<string, number>; total: number }[];
-  nomeSup: (k: string) => string;
-  corSup: (k: string) => string;
-  anosMultiplos: boolean;
+  nomeSup: (k: string) => string; corSup: (k: string) => string; anosMultiplos: boolean;
 }) {
   return (
-    <div className="space-y-6">
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
       {chaves.map((k) => {
         const valores = porMes.map((pm) => pm.porSup.get(k) ?? 0);
         return (
-          <div key={k} className="print-avoid">
-            <div className="flex items-center gap-2 mb-1">
-              <span
-                className="w-3 h-3 rounded-full"
-                style={{ backgroundColor: corSup(k) }}
-              />
-              <span
-                className={`font-medium ${
-                  k === SEM ? "text-red-600" : "text-slate-700"
-                }`}
-              >
-                {nomeSup(k)}
-              </span>
+          <div key={k} className="print-avoid bg-slate-50 rounded-xl border border-slate-100 p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: corSup(k) }} />
+              <span className={`font-bold text-sm ${k === SEM ? "text-red-600" : "text-slate-800"}`}>{nomeSup(k)}</span>
             </div>
-            <table className="w-full text-base">
+            <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-slate-500 border-b border-slate-200">
-                  <th className="py-1.5">Mês</th>
-                  <th className="py-1.5 text-right w-32">Produção</th>
-                  <th className="py-1.5 text-right w-44">% vs mês anterior</th>
+                <tr className="border-b border-slate-200">
+                  <th className="pb-1.5 text-left text-xs text-slate-400 font-semibold uppercase tracking-wider">Mês</th>
+                  <th className="pb-1.5 text-right text-xs text-slate-400 font-semibold uppercase tracking-wider w-24">Produção</th>
+                  <th className="pb-1.5 text-right text-xs text-slate-400 font-semibold uppercase tracking-wider w-20">Var.</th>
                 </tr>
               </thead>
               <tbody>
                 {porMes.map((pm, i) => (
-                  <tr key={pm.info.comp} className="border-b border-slate-100">
-                    <td className="py-1.5">
-                      {nomeMes(pm.info.mes).replace(/^./, (c) =>
-                        c.toUpperCase()
-                      )}
-                      {anosMultiplos ? ` / ${pm.info.ano}` : ""}
+                  <tr key={pm.info.comp} className="border-b border-slate-100/70">
+                    <td className="py-1 text-slate-700 text-xs">
+                      {nomeMes(pm.info.mes).replace(/^./, (c) => c.toUpperCase())}
+                      {anosMultiplos ? <span className="text-slate-400"> / {pm.info.ano}</span> : ""}
                     </td>
-                    <td className="py-1.5 text-right tabular-nums font-semibold">
-                      {formatNumero(valores[i])}
-                    </td>
-                    <td className="py-1.5 text-right whitespace-nowrap">
-                      <Variacao
-                        atual={valores[i]}
-                        anterior={i > 0 ? valores[i - 1] : null}
-                      />
+                    <td className="py-1 text-right tabular-nums font-semibold text-slate-900 text-xs">{formatNumero(valores[i])}</td>
+                    <td className="py-1 text-right">
+                      <Variacao atual={valores[i]} anterior={i > 0 ? valores[i - 1] : null} />
                     </td>
                   </tr>
                 ))}
@@ -988,74 +1188,5 @@ function EvolucaoSupervisores({
         );
       })}
     </div>
-  );
-}
-
-function ResumoMeses({
-  porMes,
-  nomeSup,
-  anosMultiplos,
-}: {
-  porMes: {
-    info: MesInfo;
-    porSup: Map<string, number>;
-    total: number;
-  }[];
-  nomeSup: (k: string) => string;
-  anosMultiplos: boolean;
-}) {
-  return (
-    <table className="w-full text-base">
-      <thead>
-        <tr className="text-left text-slate-500 border-b border-slate-300">
-          <th className="py-2">Mês</th>
-          <th className="py-2 text-right w-32">Produção</th>
-          <th className="py-2 text-right w-32">Variação</th>
-          <th className="py-2">Maior supervisor</th>
-          <th className="py-2">Maior produto</th>
-        </tr>
-      </thead>
-      <tbody>
-        {porMes.map((pm, i) => {
-          const ant = i > 0 ? porMes[i - 1].total : null;
-          // maior supervisor do mês
-          let topSupK = "";
-          let topSupV = -1;
-          for (const [k, v] of pm.porSup)
-            if (v > topSupV) {
-              topSupV = v;
-              topSupK = k;
-            }
-          // maior produto do mês
-          let topProd = "";
-          let topProdV = -1;
-          for (const it of pm.info.rel.itens)
-            if (it.producao > topProdV) {
-              topProdV = it.producao;
-              topProd = it.produto;
-            }
-          return (
-            <tr key={pm.info.comp} className="border-b border-slate-100">
-              <td className="py-2 font-medium">
-                {nomeMes(pm.info.mes).replace(/^./, (c) => c.toUpperCase())}
-                {anosMultiplos ? ` / ${pm.info.ano}` : ""}
-              </td>
-              <td className="py-2 text-right tabular-nums font-semibold">
-                {formatNumero(pm.total)}
-              </td>
-              <td className="py-2 text-right">
-                <Variacao atual={pm.total} anterior={ant} />
-              </td>
-              <td className="py-2 text-slate-600">
-                {topSupV >= 0 ? `${nomeSup(topSupK)} (${formatNumero(topSupV)})` : "—"}
-              </td>
-              <td className="py-2 text-slate-600">
-                {topProdV >= 0 ? `${topProd} (${formatNumero(topProdV)})` : "—"}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
   );
 }

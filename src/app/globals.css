@@ -94,3 +94,9 @@ body {
   }
 }
 
+@media not print {
+  .only-print {
+    display: none !important;
+  }
+}
+

@@ -1,8 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: "standalone",
   reactStrictMode: true,
-  // pdf.js roda no SERVIDOR (Node) para ler a pasta de relatórios. Mantê-lo como
-  // pacote externo evita o bundling pelo webpack e os avisos de polyfill de DOM.
   experimental: {
     serverComponentsExternalPackages: ["pdfjs-dist"],
   },
