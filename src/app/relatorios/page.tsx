@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/Store";
 import { EmptyState } from "@/components/ui";
@@ -62,8 +62,8 @@ export default function RelatoriosPage() {
 
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [buscaProd, setBuscaProd] = useState("");
-  const [produtoSelecionado, setProdutoSelecionado] = useState<string | null>(null);
   const [filtroSupProd, setFiltroSupProd] = useState<string>("todos");
+  const [consistenciaFiltro, setConsistenciaFiltro] = useState<string>("todos");
   const [ordemProd, setOrdemProd] = useState<"total" | "cod" | "nome">("total");
   const inicializado = useRef(false);
 
@@ -157,13 +157,28 @@ export default function RelatoriosPage() {
   const corSup  = (k: string) => k === SEM ? "#ef4444" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8";
 
   const produtosOrdenados = useMemo(() => {
-    const base = filtroSupProd === "todos"
+    let base = filtroSupProd === "todos"
       ? calc.produtos
       : calc.produtos.filter((p) => p.supKey === filtroSupProd);
+
+    if (consistenciaFiltro !== "todos" && mesesSel.length >= 2) {
+      base = base.filter((p) => {
+        const vals = p.porMes;
+        const n = vals.length;
+        if (n < 2) return false;
+        const media = vals.reduce((s, v) => s + v, 0) / n;
+        const cv = media > 0
+          ? Math.sqrt(vals.reduce((s, v) => s + (v - media) ** 2, 0) / n) / media
+          : 0;
+        const cat = cv < 0.1 ? "estavel" : cv < 0.2 ? "moderado" : "variavel";
+        return cat === consistenciaFiltro;
+      });
+    }
+
     if (ordemProd === "total") return base;
     if (ordemProd === "cod")   return [...base].sort((a, b) => a.cod.localeCompare(b.cod));
     return [...base].sort((a, b) => a.produto.localeCompare(b.produto, "pt-BR"));
-  }, [calc.produtos, filtroSupProd, ordemProd]);
+  }, [calc.produtos, filtroSupProd, consistenciaFiltro, ordemProd, mesesSel]);
 
   function exportarCSV() {
     const cab = ["Codigo", "Produto", "Supervisor", ...mesesSel.map((m) => `${nomeMesAbrev(m.mes)}/${m.ano}`), "Total"];
@@ -201,7 +216,7 @@ export default function RelatoriosPage() {
   const anosMultiplos  = anosPresentes.length > 1;
   const supLider       = calc.chaves.length > 0 && calc.chaves[0] !== SEM ? calc.chaves[0] : null;
   const supLiderPct    = supLider ? (calc.totalPorSup.get(supLider) ?? 0) / Math.max(calc.totalGeral, 1) : 0;
-  const produtoDetalhado = produtoSelecionado ? calc.produtos.find((p) => p.cod === produtoSelecionado) ?? null : null;
+  const temFiltroAtivo = filtroSupProd !== "todos" || consistenciaFiltro !== "todos" || ordemProd !== "total";
 
   return (
     <div>
@@ -477,69 +492,63 @@ export default function RelatoriosPage() {
               <div className="no-print">
                 <SecaoHeader num="08" titulo="Análise por produto" />
 
-                {/* Filtros e controles */}
-                <div className="flex flex-wrap gap-2 items-center mb-4">
-                  <input className="input flex-1 min-w-48 text-sm" placeholder="Buscar por nome ou código…"
+                {/* Filtros */}
+                <div className="flex flex-wrap gap-2 items-center mb-3">
+                  <input className="input flex-1 min-w-44 text-sm" placeholder="Buscar por nome ou código…"
                     value={buscaProd}
-                    onChange={(e) => { setBuscaProd(e.target.value); setProdutoSelecionado(null); }} />
+                    onChange={(e) => setBuscaProd(e.target.value)} />
 
-                  <select
-                    value={filtroSupProd}
-                    onChange={(e) => { setFiltroSupProd(e.target.value); setProdutoSelecionado(null); }}
-                    className="rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 bg-white outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
+                  <select value={filtroSupProd} onChange={(e) => setFiltroSupProd(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 bg-white outline-none focus:border-brand-500">
                     <option value="todos">Todos os supervisores</option>
                     {calc.chaves.map((k) => (
                       <option key={k} value={k}>{nomeSup(k)}</option>
                     ))}
                   </select>
 
+                  <select value={consistenciaFiltro} onChange={(e) => setConsistenciaFiltro(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 bg-white outline-none focus:border-brand-500">
+                    <option value="todos">Qualquer consistência</option>
+                    <option value="estavel">Muito estável</option>
+                    <option value="moderado">Variação moderada</option>
+                    <option value="variavel">Alta variabilidade</option>
+                  </select>
+
                   <div className="flex rounded-lg border border-slate-300 overflow-hidden text-sm font-medium">
                     {(["total", "nome", "cod"] as const).map((op) => (
-                      <button key={op}
-                        onClick={() => setOrdemProd(op)}
+                      <button key={op} onClick={() => setOrdemProd(op)}
                         className={`px-3 py-2 transition-colors ${ordemProd === op ? "bg-slate-900 text-white" : "bg-white text-slate-500 hover:bg-slate-50"}`}>
                         {op === "total" ? "Maior" : op === "nome" ? "A–Z" : "Cód."}
                       </button>
                     ))}
                   </div>
 
-                  {(filtroSupProd !== "todos" || ordemProd !== "total") && (
-                    <button onClick={() => { setFiltroSupProd("todos"); setOrdemProd("total"); }}
+                  {temFiltroAtivo && (
+                    <button onClick={() => { setFiltroSupProd("todos"); setConsistenciaFiltro("todos"); setOrdemProd("total"); }}
                       className="text-xs text-slate-400 hover:text-slate-700 underline">
                       Limpar filtros
                     </button>
                   )}
-
-                  {produtoDetalhado && (
-                    <button onClick={() => setProdutoSelecionado(null)} className="btn-ghost text-sm">Fechar gráfico</button>
-                  )}
                 </div>
 
-                {filtroSupProd !== "todos" && (
-                  <div className="mb-3 flex items-center gap-2 text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: corSup(filtroSupProd) }} />
-                    Mostrando apenas: <strong className="text-slate-700">{nomeSup(filtroSupProd)}</strong>
+                {temFiltroAtivo && (
+                  <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2 border border-slate-200">
+                    {filtroSupProd !== "todos" && (
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: corSup(filtroSupProd) }} />
+                        {nomeSup(filtroSupProd)}
+                      </span>
+                    )}
+                    {consistenciaFiltro !== "todos" && (
+                      <span>{consistenciaFiltro === "estavel" ? "Muito estável" : consistenciaFiltro === "moderado" ? "Variação moderada" : "Alta variabilidade"}</span>
+                    )}
                     <span>·</span>
-                    <span>{produtosOrdenados.length} produto{produtosOrdenados.length !== 1 ? "s" : ""}</span>
-                  </div>
-                )}
-
-                {produtoDetalhado && (
-                  <div className="bg-white rounded-xl border border-slate-200 p-5 mb-4 shadow-sm">
-                    <div className="flex items-start justify-between mb-4">
-                      <div>
-                        <div className="font-bold text-slate-900">{produtoDetalhado.produto}</div>
-                        <div className="text-xs text-slate-400 mt-0.5">Cód. {produtoDetalhado.cod} · {nomeSup(produtoDetalhado.supKey)}</div>
-                      </div>
-                      <button onClick={() => setProdutoSelecionado(null)} className="text-slate-300 hover:text-slate-600 text-xl leading-none">×</button>
-                    </div>
-                    <GraficoProduto produto={produtoDetalhado} mesesSel={mesesSel} anosMultiplos={anosMultiplos} />
+                    <strong className="text-slate-700">{produtosOrdenados.length} produto{produtosOrdenados.length !== 1 ? "s" : ""}</strong>
                   </div>
                 )}
 
                 <TabelaProdutos produtos={produtosOrdenados} busca={buscaProd} mesesSel={mesesSel}
-                  mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos}
-                  produtoSelecionado={produtoSelecionado} onSelecionar={setProdutoSelecionado} />
+                  mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} interativo />
               </div>
             )}
 
@@ -547,7 +556,7 @@ export default function RelatoriosPage() {
             <div className={mostrarMeses ? "only-print" : ""}>
               <Secao num={mostrarMeses ? "09" : "05"} titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
                 <TabelaProdutos produtos={calc.produtos} busca="" mesesSel={mesesSel}
-                  mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} />
+                  mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} interativo={false} />
               </Secao>
             </div>
 
@@ -636,7 +645,10 @@ function GraficoEvolucao({ porMes, anosMultiplos, slope, mediaMensal }: {
   const n = vals.length;
   if (n === 0) return null;
   const maxVal = Math.max(...vals, 1);
-  const W = 580, H = 210, PL = 66, PR = 14, PT = 32, PB = 40;
+  // Largura dinâmica baseada nos dados; altura fixa 260px → não escala com a tela
+  const W = Math.max(560, n * 62);
+  const H = 260;
+  const PL = 66, PR = 14, PT = 32, PB = 40;
   const cW = W - PL - PR, cH = H - PT - PB;
   const slotW = cW / n;
   const barW  = Math.min(slotW * 0.58, 66);
@@ -650,7 +662,7 @@ function GraficoEvolucao({ porMes, anosMultiplos, slope, mediaMensal }: {
   return (
     <div>
       <div className="overflow-x-auto mb-2">
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ minWidth: Math.max(320, n * 58) }}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: W, height: H, minWidth: "100%" }}>
           <rect x={PL} y={PT} width={cW} height={cH} fill="#f8fafc" rx={3} />
           {[0.25, 0.5, 0.75, 1].map((pct) => {
             const y = PT + cH * (1 - pct);
@@ -736,8 +748,8 @@ function GraficoEvolucao({ porMes, anosMultiplos, slope, mediaMensal }: {
   );
 }
 
-/* ── Gráfico produto individual ── */
-function GraficoProduto({ produto, mesesSel, anosMultiplos }: {
+/* ── Gráfico produto inline (accordion) ── */
+function GraficoProdutoInline({ produto, mesesSel, anosMultiplos }: {
   produto: LinhaProduto; mesesSel: MesInfo[]; anosMultiplos: boolean;
 }) {
   const vals = produto.porMes;
@@ -751,53 +763,66 @@ function GraficoProduto({ produto, mesesSel, anosMultiplos }: {
   const slope = den2 !== 0 ? num2 / den2 : 0;
   const cv   = media > 0 ? Math.sqrt(vals.reduce((s, v) => s + (v - media) ** 2, 0) / n) / media : 0;
   const maxI = vals.indexOf(Math.max(...vals));
-  const W = 560, H = 190, PL = 62, PR = 12, PT = 28, PB = 36;
+  // Largura dinâmica; altura fixa 170px
+  const W = Math.max(380, n * 48);
+  const H = 170;
+  const PL = 52, PR = 8, PT = 22, PB = 30;
   const cW = W - PL - PR, cH = H - PT - PB;
-  const slotW = cW / n, barW = Math.min(slotW * 0.58, 66);
+  const slotW = cW / n, barW = Math.min(slotW * 0.58, 52);
   const cx = (i: number) => PL + i * slotW + slotW / 2;
   const cy = (v: number) => PT + cH * (1 - Math.max(0, v) / maxVal);
   const mediaY = cy(media);
   const trendPts = vals.map((_, i) => `${cx(i)},${cy(media + slope * (i - xMed))}`).join(" ");
   const estab = cv < 0.1 ? "Muito estável" : cv < 0.2 ? "Variação moderada" : "Alta variabilidade";
+  const estabCor = cv < 0.1 ? "text-emerald-600" : cv < 0.2 ? "text-amber-600" : "text-red-600";
 
   return (
-    <div>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
-        {[
-          { label: "Média mensal",    valor: formatNumero(media),                            cor: "" },
-          { label: "Tendência",       valor: `${slope >= 0 ? "+" : ""}${formatNumero(Math.round(slope))}/mês`, cor: slope >= 0 ? "text-emerald-600" : "text-red-600" },
-          { label: "Melhor mês",      valor: nomeMes(mesesSel[maxI].mes).replace(/^./, (c) => c.toUpperCase()), cor: "" },
-          { label: "Consistência",    valor: estab,                                          cor: "" },
-          { label: "Total no período",valor: formatNumero(produto.total),                    cor: "" },
-        ].map(({ label, valor, cor }) => (
-          <div key={label} className="bg-slate-50 rounded-lg p-3 border border-slate-100">
-            <div className="text-xs text-slate-400 uppercase tracking-wider">{label}</div>
-            <div className={`font-bold text-slate-900 mt-1 ${cor}`}>{valor}</div>
+    <div className="flex items-start gap-5 py-1">
+      {/* Stats verticais à esquerda */}
+      <div className="shrink-0 space-y-3 min-w-[120px]">
+        <div>
+          <div className="text-xs text-slate-400 uppercase tracking-wider">Média / mês</div>
+          <div className="font-bold text-slate-900">{formatNumero(media)}</div>
+        </div>
+        <div>
+          <div className="text-xs text-slate-400 uppercase tracking-wider">Tendência</div>
+          <div className={`font-bold text-sm ${slope >= 0 ? "text-emerald-600" : "text-red-600"}`}>
+            {slope >= 0 ? "▲ +" : "▼ "}{formatNumero(Math.abs(Math.round(slope)))}/mês
           </div>
-        ))}
+        </div>
+        <div>
+          <div className="text-xs text-slate-400 uppercase tracking-wider">Melhor mês</div>
+          <div className="font-bold text-slate-900">
+            {nomeMes(mesesSel[maxI].mes).replace(/^./, (c) => c.toUpperCase())}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-slate-400 uppercase tracking-wider">Consistência</div>
+          <div className={`font-bold text-sm ${estabCor}`}>{estab}</div>
+        </div>
       </div>
 
-      <div className="overflow-x-auto mb-3">
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ minWidth: Math.max(280, n * 54) }}>
+      {/* Gráfico */}
+      <div className="overflow-x-auto flex-1">
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: W, height: H, minWidth: "100%" }}>
           <rect x={PL} y={PT} width={cW} height={cH} fill="#f8fafc" rx={3} />
-          {[0.25, 0.5, 0.75, 1].map((pct) => {
+          {[0.5, 1].map((pct) => {
             const y = PT + cH * (1 - pct);
             return (
               <g key={pct}>
                 <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="#e2e8f0" strokeWidth={1} />
-                <text x={PL - 5} y={y + 3.5} textAnchor="end" fontSize={9} fill="#94a3b8" fontFamily="monospace">{fmtK(Math.round(maxVal * pct))}</text>
+                <text x={PL - 4} y={y + 3} textAnchor="end" fontSize={8} fill="#94a3b8" fontFamily="monospace">{fmtK(Math.round(maxVal * pct))}</text>
               </g>
             );
           })}
-          <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="#cbd5e1" strokeWidth={1.5} />
+          <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="#cbd5e1" strokeWidth={1} />
           {vals.map((v, i) => {
             const bh = Math.max(2, (v / maxVal) * cH);
             const bx = cx(i) - barW / 2, by = PT + cH - bh;
             return (
               <g key={i}>
-                <rect x={bx} y={by} width={barW} height={bh} fill={i === maxI ? "#0f172a" : "#3b82f6"} rx={3} />
-                <text x={cx(i)} y={by - 4} textAnchor="middle" fontSize={8.5} fill="#475569" fontWeight={600}>{fmtK(v)}</text>
-                <text x={cx(i)} y={PT + cH + 15} textAnchor="middle" fontSize={9.5} fill="#64748b">
+                <rect x={bx} y={by} width={barW} height={bh} fill={i === maxI ? "#0f172a" : "#3b82f6"} rx={2} />
+                <text x={cx(i)} y={PT + cH + 14} textAnchor="middle" fontSize={8.5} fill="#64748b">
                   {nomeMesAbrev(mesesSel[i].mes)}{anosMultiplos ? `/${String(mesesSel[i].ano).slice(-2)}` : ""}
                 </text>
               </g>
@@ -806,34 +831,10 @@ function GraficoProduto({ produto, mesesSel, anosMultiplos }: {
           <line x1={PL} y1={mediaY} x2={W - PR} y2={mediaY} stroke="#f59e0b" strokeWidth={1.5} strokeDasharray="4,3" />
           {n >= 3 && (
             <polyline points={trendPts} fill="none" stroke={slope >= 0 ? "#10b981" : "#f43f5e"}
-              strokeWidth={2} strokeDasharray="6,3" strokeLinecap="round" opacity={0.85} />
+              strokeWidth={2} strokeDasharray="5,3" strokeLinecap="round" opacity={0.85} />
           )}
         </svg>
       </div>
-
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b-2 border-slate-200">
-            <th className="py-1.5 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Mês</th>
-            <th className="py-1.5 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Produção</th>
-            <th className="py-1.5 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">vs anterior</th>
-          </tr>
-        </thead>
-        <tbody>
-          {vals.map((v, i) => (
-            <tr key={i} className="border-b border-slate-100">
-              <td className="py-1.5 text-slate-700">{nomeMes(mesesSel[i].mes).replace(/^./, (c) => c.toUpperCase())}{anosMultiplos ? ` / ${mesesSel[i].ano}` : ""}</td>
-              <td className="py-1.5 text-right tabular-nums font-bold text-slate-900">{formatNumero(v)}</td>
-              <td className="py-1.5 text-right"><Variacao atual={v} anterior={i > 0 ? vals[i - 1] : null} /></td>
-            </tr>
-          ))}
-          <tr className="border-t-2 border-slate-200 bg-slate-50">
-            <td className="py-1.5 text-xs uppercase tracking-wider font-bold text-slate-400">Média</td>
-            <td className="py-1.5 text-right tabular-nums font-bold text-slate-900">{formatNumero(media)}</td>
-            <td />
-          </tr>
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -979,19 +980,23 @@ function TabelaTopProdutos({ itens, nomeSup, corSup, totalGeral }: {
   );
 }
 
-/* ── Tabela produtos com filtro e seleção ── */
-function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corSup, anosMultiplos, produtoSelecionado, onSelecionar }: {
+/* ── Tabela produtos com accordion inline ── */
+function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corSup, anosMultiplos, interativo = false }: {
   produtos: LinhaProduto[]; busca: string; mesesSel: MesInfo[]; mostrarMeses: boolean;
   nomeSup: (k: string) => string; corSup: (k: string) => string; anosMultiplos: boolean;
-  produtoSelecionado?: string | null; onSelecionar?: (cod: string | null) => void;
+  interativo?: boolean;
 }) {
+  const [expandido, setExpandido] = useState<string | null>(null);
   const termo = busca.trim().toLowerCase();
   const lista = termo ? produtos.filter((p) => `${p.cod} ${p.produto}`.toLowerCase().includes(termo)) : produtos;
+  const totalCols = (interativo ? 1 : 0) + 3 + (mostrarMeses ? mesesSel.length : 0) + 1;
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b-2 border-slate-200">
+            {interativo && mostrarMeses && <th className="py-2 w-6" />}
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-14">Cód.</th>
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Produto</th>
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
@@ -1001,37 +1006,48 @@ function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corS
               </th>
             ))}
             <th className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-900 font-bold">Total</th>
-            {onSelecionar && <th className="py-2 w-8" />}
           </tr>
         </thead>
         <tbody>
           {lista.map((p, idx) => {
-            const sel = p.cod === produtoSelecionado;
+            const isExp = p.cod === expandido;
+            const canExpand = interativo && mostrarMeses;
             return (
-              <tr key={p.cod}
-                className={`border-b border-slate-100 transition-colors ${onSelecionar ? "cursor-pointer hover:bg-blue-50/40" : ""} ${sel ? "bg-blue-50" : idx % 2 !== 0 ? "bg-slate-50/40" : ""}`}
-                onClick={onSelecionar ? () => onSelecionar(sel ? null : p.cod) : undefined}>
-                <td className="py-1.5 font-mono text-slate-300 text-xs">{p.cod}</td>
-                <td className="py-1.5 font-medium text-slate-800">{p.produto}</td>
-                <td className="py-1.5">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: corSup(p.supKey) }} />
-                    <span className={`text-xs ${p.supKey === SEM ? "text-red-600 font-medium" : "text-slate-500"}`}>{nomeSup(p.supKey)}</span>
-                  </span>
-                </td>
-                {mostrarMeses && p.porMes.map((v, i) => (
-                  <td key={i} className="py-1.5 px-2 text-right tabular-nums text-slate-500 text-xs">{formatNumero(v)}</td>
-                ))}
-                <td className="py-1.5 px-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(p.total)}</td>
-                {onSelecionar && (
-                  <td className="py-1.5 px-1 text-center text-slate-300 hover:text-blue-500 transition-colors text-sm" title="Ver gráfico">↗</td>
+              <React.Fragment key={p.cod}>
+                <tr
+                  onClick={canExpand ? () => setExpandido(isExp ? null : p.cod) : undefined}
+                  className={`border-b border-slate-100 transition-colors ${canExpand ? "cursor-pointer hover:bg-blue-50/30" : ""} ${isExp ? "bg-blue-50/50" : idx % 2 !== 0 ? "bg-slate-50/40" : ""}`}>
+                  {canExpand && (
+                    <td className="py-1.5 pl-2 text-slate-300 text-xs select-none">
+                      <span style={{ display: "inline-block", transition: "transform 0.15s", transform: isExp ? "rotate(180deg)" : "rotate(0deg)" }}>▼</span>
+                    </td>
+                  )}
+                  <td className="py-1.5 font-mono text-slate-300 text-xs">{p.cod}</td>
+                  <td className="py-1.5 font-medium text-slate-800">{p.produto}</td>
+                  <td className="py-1.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: corSup(p.supKey) }} />
+                      <span className={`text-xs ${p.supKey === SEM ? "text-red-600 font-medium" : "text-slate-500"}`}>{nomeSup(p.supKey)}</span>
+                    </span>
+                  </td>
+                  {mostrarMeses && p.porMes.map((v, i) => (
+                    <td key={i} className="py-1.5 px-2 text-right tabular-nums text-slate-500 text-xs">{formatNumero(v)}</td>
+                  ))}
+                  <td className="py-1.5 px-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(p.total)}</td>
+                </tr>
+                {isExp && (
+                  <tr className="border-b border-blue-100 bg-blue-50/30">
+                    <td colSpan={totalCols} className="px-4 py-4">
+                      <GraficoProdutoInline produto={p} mesesSel={mesesSel} anosMultiplos={anosMultiplos} />
+                    </td>
+                  </tr>
                 )}
-              </tr>
+              </React.Fragment>
             );
           })}
           {lista.length === 0 && (
             <tr>
-              <td colSpan={mostrarMeses ? mesesSel.length + 4 : 4} className="py-8 text-center text-slate-400 text-sm">
+              <td colSpan={totalCols} className="py-8 text-center text-slate-400 text-sm">
                 Nenhum produto encontrado.
               </td>
             </tr>
@@ -1113,8 +1129,8 @@ function Variacoes({ produtos, nomeSup }: { produtos: LinhaProduto[]; nomeSup: (
       const ant = p.porMes[p.porMes.length - 2];
       return { ...p, ult, ant, delta: ult - ant };
     });
-  const altas  = [...comDelta].sort((a, b) => b.delta - a.delta).slice(0, 5);
-  const quedas = [...comDelta].sort((a, b) => a.delta - b.delta).slice(0, 5);
+  const altas  = [...comDelta].sort((a, b) => b.delta - a.delta).slice(0, 10);
+  const quedas = [...comDelta].sort((a, b) => a.delta - b.delta).slice(0, 10);
 
   const Bloco = ({ titulo, itens, positivo }: { titulo: string; itens: typeof comDelta; positivo: boolean }) => (
     <div className="flex-1">
