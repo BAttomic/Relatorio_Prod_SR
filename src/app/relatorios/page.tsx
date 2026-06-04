@@ -487,10 +487,16 @@ export default function RelatoriosPage() {
               <TabelaTopProdutos itens={calc.topProdutos} nomeSup={nomeSup} corSup={corSup} totalGeral={calc.totalGeral} />
             </Secao>
 
+            {mostrarMeses && (
+              <Secao num="08" titulo="Maiores variações — último mês vs anterior">
+                <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
+              </Secao>
+            )}
+
             {/* ── Análise por produto — tela only ── */}
             {mostrarMeses && (
               <div className="no-print">
-                <SecaoHeader num="08" titulo="Análise por produto" />
+                <SecaoHeader num="09" titulo="Análise por produto" />
 
                 {/* Filtros */}
                 <div className="flex flex-wrap gap-2 items-center mb-3">
@@ -550,12 +556,6 @@ export default function RelatoriosPage() {
                 <TabelaProdutos produtos={produtosOrdenados} busca={buscaProd} mesesSel={mesesSel}
                   mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} interativo />
               </div>
-            )}
-
-            {mostrarMeses && (
-              <Secao num="09" titulo="Maiores variações — último mês vs anterior">
-                <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
-              </Secao>
             )}
 
             {/* ── Tabela produtos — print (sempre) + tela sem multi-meses ── */}
