@@ -552,19 +552,19 @@ export default function RelatoriosPage() {
               </div>
             )}
 
+            {mostrarMeses && (
+              <Secao num="09" titulo="Maiores variações — último mês vs anterior">
+                <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
+              </Secao>
+            )}
+
             {/* ── Tabela produtos — print (sempre) + tela sem multi-meses ── */}
             <div className={mostrarMeses ? "only-print" : ""}>
-              <Secao num={mostrarMeses ? "09" : "05"} titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
+              <Secao num={mostrarMeses ? "10" : "05"} titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
                 <TabelaProdutos produtos={calc.produtos} busca="" mesesSel={mesesSel}
                   mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} interativo={false} />
               </Secao>
             </div>
-
-            {mostrarMeses && (
-              <Secao num="10" titulo="Maiores variações — último mês vs anterior">
-                <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
-              </Secao>
-            )}
           </div>
 
           {/* ── Rodapé ── */}
