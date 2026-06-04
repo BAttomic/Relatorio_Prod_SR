@@ -3,40 +3,28 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/Store";
-import { PageHeader, EmptyState } from "@/components/ui";
+import { Alerta } from "@/components/ui";
 import { formatNumero } from "@/lib/format";
 
-type Filtro = "todos" | "sem" | string; // string = id de supervisor
+type Filtro = "todos" | "sem" | string;
 
 export default function ProdutosPage() {
-  const {
-    produtosConhecidos,
-    produtosSemSupervisor,
-    supervisores,
-    mapa,
-    setSupervisorDoProduto,
-    setSupervisorEmLote,
-    carregado,
-  } = useStore();
+  const { produtosConhecidos, produtosSemSupervisor, supervisores, mapa,
+          setSupervisorDoProduto, setSupervisorEmLote, carregado } = useStore();
 
-  const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [busca, setBusca]         = useState("");
+  const [filtro, setFiltro]       = useState<Filtro>("todos");
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
-  const [supLote, setSupLote] = useState("");
-  const [ordenarPor, setOrdenarPor] = useState<"cod" | "produto" | "total">(
-    "cod"
-  );
-  const [direcao, setDirecao] = useState<"asc" | "desc">("asc");
+  const [supLote, setSupLote]     = useState("");
+  const [ordenarPor, setOrdenarPor] = useState<"cod" | "produto" | "total">("cod");
+  const [direcao, setDirecao]     = useState<"asc" | "desc">("asc");
 
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return produtosConhecidos.filter((p) => {
-      if (termo) {
-        const alvo = `${p.cod} ${p.produto}`.toLowerCase();
-        if (!alvo.includes(termo)) return false;
-      }
+      if (termo && !`${p.cod} ${p.produto}`.toLowerCase().includes(termo)) return false;
       if (filtro === "todos") return true;
-      if (filtro === "sem") return !mapa[p.cod];
+      if (filtro === "sem")   return !mapa[p.cod];
       return mapa[p.cod] === filtro;
     });
   }, [produtosConhecidos, busca, filtro, mapa]);
@@ -44,154 +32,111 @@ export default function ProdutosPage() {
   const ordenados = useMemo(() => {
     const dir = direcao === "asc" ? 1 : -1;
     return [...filtrados].sort((a, b) => {
-      let r = 0;
-      if (ordenarPor === "cod")
-        r = a.cod.localeCompare(b.cod, "pt-BR", { numeric: true });
-      else if (ordenarPor === "produto")
-        r = a.produto.localeCompare(b.produto, "pt-BR");
-      else r = a.totalAcumulado - b.totalAcumulado;
-      return r * dir;
+      if (ordenarPor === "cod")    return a.cod.localeCompare(b.cod, "pt-BR", { numeric: true }) * dir;
+      if (ordenarPor === "produto") return a.produto.localeCompare(b.produto, "pt-BR") * dir;
+      return (a.totalAcumulado - b.totalAcumulado) * dir;
     });
   }, [filtrados, ordenarPor, direcao]);
 
   function ordenar(campo: "cod" | "produto" | "total") {
-    if (ordenarPor === campo) {
-      setDirecao((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setOrdenarPor(campo);
-      setDirecao("asc");
-    }
-  }
-
-  function BotaoOrdenar({
-    campo,
-    rotulo,
-    alinhar = "left",
-  }: {
-    campo: "cod" | "produto" | "total";
-    rotulo: string;
-    alinhar?: "left" | "right";
-  }) {
-    const ativo = ordenarPor === campo;
-    return (
-      <button
-        onClick={() => ordenar(campo)}
-        className={`inline-flex items-center gap-1 font-semibold uppercase whitespace-nowrap hover:text-slate-700 ${
-          alinhar === "right" ? "flex-row-reverse" : ""
-        } ${ativo ? "text-brand-600" : "text-slate-500"}`}
-        title="Clique para ordenar"
-      >
-        <span>{rotulo}</span>
-        {ativo && (
-          <span className="text-xs">{direcao === "asc" ? "▲" : "▼"}</span>
-        )}
-      </button>
-    );
+    if (ordenarPor === campo) setDirecao((d) => (d === "asc" ? "desc" : "asc"));
+    else { setOrdenarPor(campo); setDirecao("asc"); }
   }
 
   function toggleSel(cod: string) {
-    setSelecionados((prev) => {
-      const novo = new Set(prev);
-      if (novo.has(cod)) novo.delete(cod);
-      else novo.add(cod);
-      return novo;
-    });
+    setSelecionados((prev) => { const s = new Set(prev); s.has(cod) ? s.delete(cod) : s.add(cod); return s; });
   }
 
   function toggleTodosVisiveis() {
     const visiveis = ordenados.map((p) => p.cod);
-    const todosSelecionados = visiveis.every((c) => selecionados.has(c));
+    const todos = visiveis.every((c) => selecionados.has(c));
     setSelecionados((prev) => {
-      const novo = new Set(prev);
-      if (todosSelecionados) visiveis.forEach((c) => novo.delete(c));
-      else visiveis.forEach((c) => novo.add(c));
-      return novo;
+      const s = new Set(prev);
+      if (todos) visiveis.forEach((c) => s.delete(c)); else visiveis.forEach((c) => s.add(c));
+      return s;
     });
   }
 
   function aplicarLote() {
     if (selecionados.size === 0) return;
-    setSupervisorEmLote(
-      Array.from(selecionados),
-      supLote === "" ? null : supLote
-    );
+    setSupervisorEmLote(Array.from(selecionados), supLote === "" ? null : supLote);
     setSelecionados(new Set());
   }
 
   const pendentes = produtosSemSupervisor.length;
-  const total = produtosConhecidos.length;
+  const total     = produtosConhecidos.length;
+
+  function ThSort({ campo, rotulo, right = false }: { campo: "cod" | "produto" | "total"; rotulo: string; right?: boolean }) {
+    const ativo = ordenarPor === campo;
+    return (
+      <th className={`py-2 px-3 ${right ? "text-right" : "text-left"}`}>
+        <button onClick={() => ordenar(campo)}
+          className={`inline-flex items-center gap-1 text-xs uppercase tracking-wider font-semibold whitespace-nowrap transition-colors ${
+            ativo ? "text-slate-900" : "text-slate-400 hover:text-slate-700"
+          } ${right ? "flex-row-reverse" : ""}`}>
+          <span>{rotulo}</span>
+          {ativo && <span className="text-[10px]">{direcao === "asc" ? "▲" : "▼"}</span>}
+        </button>
+      </th>
+    );
+  }
 
   if (carregado && total === 0) {
     return (
       <div>
-        <PageHeader titulo="Produtos" />
-        <EmptyState
-          icone="📦"
-          titulo="Nenhum produto encontrado"
-          descricao="Os produtos aparecem aqui automaticamente a partir dos PDFs na pasta de relatórios."
-          acao={
-            <Link href="/arquivos" className="btn-primary">
-              📁 Ver arquivos
-            </Link>
-          }
-        />
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight mb-6">Produtos</h1>
+        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center">
+          <div className="text-3xl text-slate-200 mb-3 select-none">◯</div>
+          <div className="font-semibold text-slate-700">Nenhum produto encontrado</div>
+          <p className="text-sm text-slate-400 mt-1">Os produtos aparecem automaticamente a partir dos PDFs enviados.</p>
+          <Link href="/arquivos" className="btn-primary mt-5 text-sm">Ir para Arquivos</Link>
+        </div>
       </div>
     );
   }
 
   return (
     <div>
-      <PageHeader
-        titulo="Produtos"
-        subtitulo="Atribua um supervisor a cada produto. Selecione vários e atribua em lote. Todo produto precisa de um supervisor."
-      />
-
-      {/* Banner de pendência (regra: não pode existir item sem supervisor) */}
-      {carregado && pendentes > 0 ? (
-        <div className="rounded-lg bg-red-50 border border-red-300 p-4 mb-5 flex items-center justify-between gap-4">
-          <div className="text-sm text-red-800">
-            <span className="font-semibold">
-              ⚠️ {pendentes} de {total} produtos sem supervisor.
-            </span>{" "}
-            Atribua um supervisor a todos para que os relatórios fiquem
-            completos.
-          </div>
-          <button
-            className="btn-ghost whitespace-nowrap"
-            onClick={() => setFiltro("sem")}
-          >
-            Ver pendentes
-          </button>
+      <div className="flex items-start justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Produtos</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Atribua um supervisor a cada produto. Selecione vários para atribuir em lote.
+          </p>
         </div>
-      ) : carregado && total > 0 ? (
-        <div className="rounded-lg bg-green-50 border border-green-300 p-4 mb-5 text-sm text-green-800 font-medium">
-          ✅ Todos os {total} produtos têm supervisor atribuído.
+        <div className="text-sm text-slate-500 shrink-0 tabular-nums">
+          {total} produto{total !== 1 ? "s" : ""}
+          {pendentes > 0 && <span className="ml-1 text-red-600 font-semibold">· {pendentes} pendente{pendentes > 1 ? "s" : ""}</span>}
         </div>
-      ) : null}
+      </div>
 
-      {supervisores.length === 0 && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 mb-5 text-sm text-amber-800">
-          Você ainda não cadastrou supervisores.{" "}
-          <Link href="/supervisores" className="underline font-medium">
-            Cadastrar supervisores
-          </Link>{" "}
-          primeiro.
-        </div>
-      )}
+      {/* Alertas */}
+      <div className="space-y-2 mb-5">
+        {carregado && pendentes > 0 && (
+          <Alerta tipo="erro"
+            acao={<button className="btn-ghost whitespace-nowrap text-sm" onClick={() => setFiltro("sem")}>Ver pendentes</button>}>
+            <strong>{pendentes} de {total} produto{pendentes > 1 ? "s" : ""} sem supervisor.</strong>{" "}
+            Atribua um supervisor a todos para que os relatórios fiquem completos.
+          </Alerta>
+        )}
+        {carregado && total > 0 && pendentes === 0 && (
+          <Alerta tipo="ok">
+            Todos os {total} produtos têm supervisor atribuído.
+          </Alerta>
+        )}
+        {supervisores.length === 0 && (
+          <Alerta tipo="aviso">
+            Você ainda não cadastrou supervisores.{" "}
+            <Link href="/supervisores" className="underline font-semibold">Cadastrar supervisores</Link> primeiro.
+          </Alerta>
+        )}
+      </div>
 
-      {/* Controles */}
-      <div className="card p-3 mb-4 flex flex-col md:flex-row md:items-center gap-3">
-        <input
-          className="input md:max-w-xs"
-          placeholder="🔍 Buscar por código ou nome…"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-        />
-        <select
-          className="input md:max-w-xs"
-          value={filtro}
-          onChange={(e) => setFiltro(e.target.value)}
-        >
+      {/* Filtros */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3 mb-3 flex flex-col md:flex-row md:items-center gap-2 shadow-sm">
+        <input className="input md:max-w-xs text-sm" placeholder="Buscar por código ou nome…"
+          value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <select className="input md:max-w-xs text-sm" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
           <option value="todos">Todos ({total})</option>
           <option value="sem">Sem supervisor ({pendentes})</option>
           {supervisores.map((s) => (
@@ -200,116 +145,64 @@ export default function ProdutosPage() {
             </option>
           ))}
         </select>
-        <div className="text-sm text-slate-400 md:ml-auto">
-          {filtrados.length} exibido(s)
+        <div className="text-xs text-slate-400 md:ml-auto font-medium tabular-nums">
+          {filtrados.length} exibido{filtrados.length !== 1 ? "s" : ""}
         </div>
       </div>
 
-      {/* Ação em lote */}
+      {/* Lote */}
       {selecionados.size > 0 && (
-        <div className="rounded-lg bg-brand-50 border border-brand-200 p-3 mb-4 flex flex-wrap items-center gap-3">
-          <span className="text-sm font-medium text-brand-800">
-            {selecionados.size} selecionado(s)
-          </span>
-          <select
-            className="input md:max-w-xs"
-            value={supLote}
-            onChange={(e) => setSupLote(e.target.value)}
-          >
+        <div className="bg-blue-50 rounded-xl border border-blue-200 p-3 mb-3 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold text-blue-900">{selecionados.size} selecionado{selecionados.size > 1 ? "s" : ""}</span>
+          <select className="input md:max-w-xs text-sm" value={supLote} onChange={(e) => setSupLote(e.target.value)}>
             <option value="">— Sem supervisor —</option>
-            {supervisores.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.nome}
-              </option>
-            ))}
+            {supervisores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
           </select>
-          <button className="btn-primary" onClick={aplicarLote}>
-            Aplicar aos selecionados
-          </button>
-          <button
-            className="btn-ghost"
-            onClick={() => setSelecionados(new Set())}
-          >
-            Limpar seleção
-          </button>
+          <button className="btn-primary text-sm" onClick={aplicarLote}>Aplicar</button>
+          <button className="btn-ghost text-sm" onClick={() => setSelecionados(new Set())}>Limpar seleção</button>
         </div>
       )}
 
       {/* Tabela */}
-      <div className="card overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-100 text-slate-500 text-sm uppercase">
-              <tr>
-                <th className="px-3 py-2.5 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    checked={
-                      ordenados.length > 0 &&
-                      ordenados.every((p) => selecionados.has(p.cod))
-                    }
+            <thead>
+              <tr className="border-b-2 border-slate-200 bg-slate-50/60">
+                <th className="py-2 px-3 w-10 text-center">
+                  <input type="checkbox"
+                    checked={ordenados.length > 0 && ordenados.every((p) => selecionados.has(p.cod))}
                     onChange={toggleTodosVisiveis}
-                  />
+                    className="rounded border-slate-300" />
                 </th>
-                <th className="text-left px-3 py-2.5 w-24">
-                  <BotaoOrdenar campo="cod" rotulo="Cód." />
-                </th>
-                <th className="text-left px-3 py-2.5">
-                  <BotaoOrdenar campo="produto" rotulo="Produto" />
-                </th>
-                <th className="text-right px-3 py-2.5 w-40">
-                  <BotaoOrdenar
-                    campo="total"
-                    rotulo="Total produzido"
-                    alinhar="right"
-                  />
-                </th>
-                <th className="text-left px-3 py-2.5 w-56">Supervisor</th>
+                <ThSort campo="cod"     rotulo="Cód." />
+                <ThSort campo="produto" rotulo="Produto" />
+                <ThSort campo="total"   rotulo="Total produzido" right />
+                <th className="py-2 px-3 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-52">Supervisor</th>
               </tr>
             </thead>
             <tbody>
-              {ordenados.map((p) => {
+              {ordenados.map((p, idx) => {
                 const semSup = !mapa[p.cod];
                 return (
-                  <tr
-                    key={p.cod}
-                    className={`border-t border-slate-100 ${
-                      semSup ? "bg-red-50/60" : ""
-                    }`}
-                  >
-                    <td className="px-3 py-2 text-center">
-                      <input
-                        type="checkbox"
-                        checked={selecionados.has(p.cod)}
-                        onChange={() => toggleSel(p.cod)}
-                      />
+                  <tr key={p.cod}
+                    className={`border-b border-slate-100 last:border-0 ${semSup ? "bg-red-50/40" : idx % 2 !== 0 ? "bg-slate-50/30" : ""}`}>
+                    <td className="py-2 px-3 text-center">
+                      <input type="checkbox" checked={selecionados.has(p.cod)} onChange={() => toggleSel(p.cod)}
+                        className="rounded border-slate-300" />
                     </td>
-                    <td className="px-3 py-2 font-mono text-slate-500">
-                      {p.cod}
-                    </td>
-                    <td className="px-3 py-2">{p.produto}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">
-                      {formatNumero(p.totalAcumulado)}
-                    </td>
-                    <td className="px-3 py-2">
+                    <td className="py-2 px-3 font-mono text-slate-400 text-xs">{p.cod}</td>
+                    <td className="py-2 px-3 font-medium text-slate-800">{p.produto}</td>
+                    <td className="py-2 px-3 text-right tabular-nums font-bold text-slate-900">{formatNumero(p.totalAcumulado)}</td>
+                    <td className="py-2 px-3">
                       <select
-                        className={`input ${
-                          semSup ? "border-red-300 bg-white" : ""
+                        className={`w-full rounded-lg border px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-brand-100 ${
+                          semSup ? "border-red-300 bg-white text-red-700" : "border-slate-200 bg-white text-slate-700 focus:border-brand-500"
                         }`}
                         value={mapa[p.cod] ?? ""}
-                        onChange={(e) =>
-                          setSupervisorDoProduto(
-                            p.cod,
-                            e.target.value === "" ? null : e.target.value
-                          )
-                        }
-                      >
-                        <option value="">⚠️ Sem supervisor</option>
-                        {supervisores.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.nome}
-                          </option>
-                        ))}
+                        onChange={(e) => setSupervisorDoProduto(p.cod, e.target.value === "" ? null : e.target.value)}>
+                        <option value="">Sem supervisor</option>
+                        {supervisores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
                       </select>
                     </td>
                   </tr>
@@ -317,12 +210,7 @@ export default function ProdutosPage() {
               })}
               {ordenados.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={5}
-                    className="px-3 py-8 text-center text-slate-400"
-                  >
-                    Nenhum produto encontrado com esse filtro.
-                  </td>
+                  <td colSpan={5} className="py-10 text-center text-slate-400 text-sm">Nenhum produto encontrado com esse filtro.</td>
                 </tr>
               )}
             </tbody>

@@ -2,18 +2,13 @@
 
 import { useState } from "react";
 import { useStore } from "@/components/Store";
-import { PageHeader, EmptyState } from "@/components/ui";
 import { CORES_PADRAO } from "@/lib/format";
 
+const IcoPlus   = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>;
+const IcoTrash  = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>;
+
 export default function SupervisoresPage() {
-  const {
-    supervisores,
-    addSupervisor,
-    updateSupervisor,
-    removeSupervisor,
-    mapa,
-    carregado,
-  } = useStore();
+  const { supervisores, addSupervisor, updateSupervisor, removeSupervisor, mapa, carregado } = useStore();
   const [nome, setNome] = useState("");
 
   function adicionar() {
@@ -23,99 +18,99 @@ export default function SupervisoresPage() {
     setNome("");
   }
 
-  // Quantos produtos cada supervisor cobre.
   function qtdProdutos(id: string) {
     return Object.values(mapa).filter((sid) => sid === id).length;
   }
 
   return (
     <div>
-      <PageHeader
-        titulo="Supervisores"
-        subtitulo="Cadastre os supervisores. Sem login nem registro — apenas o nome."
-      />
+      <div className="flex items-start justify-between gap-4 mb-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Supervisores</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Cadastre os supervisores e defina suas cores para os relatórios.</p>
+        </div>
+        <div className="text-sm text-slate-400 tabular-nums shrink-0">{supervisores.length} cadastrado{supervisores.length !== 1 ? "s" : ""}</div>
+      </div>
 
       {/* Adicionar */}
-      <div className="card p-4 mb-6">
-        <label className="label">Novo supervisor</label>
+      <div className="bg-white rounded-xl border border-slate-200 p-5 mb-5 shadow-sm">
+        <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Novo supervisor</div>
         <div className="flex gap-2">
           <input
-            className="input"
-            placeholder="Nome do supervisor"
+            className="input flex-1 text-sm"
+            placeholder="Nome do supervisor…"
             value={nome}
             onChange={(e) => setNome(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && adicionar()}
           />
-          <button className="btn-primary whitespace-nowrap" onClick={adicionar}>
-            + Adicionar
+          <button onClick={adicionar} disabled={!nome.trim()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium bg-slate-900 text-white hover:bg-slate-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+            <IcoPlus /> Adicionar
           </button>
         </div>
       </div>
 
       {/* Lista */}
       {carregado && supervisores.length === 0 ? (
-        <EmptyState
-          icone="👤"
-          titulo="Nenhum supervisor ainda"
-          descricao="Adicione o primeiro supervisor acima para começar a atribuir produtos."
-        />
+        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center shadow-sm">
+          <div className="text-3xl text-slate-200 mb-3 select-none">◯</div>
+          <div className="font-semibold text-slate-600">Nenhum supervisor ainda</div>
+          <p className="text-sm text-slate-400 mt-1">Adicione o primeiro supervisor acima para começar.</p>
+        </div>
       ) : (
-        <div className="space-y-2">
-          {supervisores.map((s) => (
-            <div
-              key={s.id}
-              className="card p-3 flex items-center gap-3"
-            >
-              {/* Cor */}
-              <div className="relative">
-                <input
-                  type="color"
-                  value={s.cor}
-                  onChange={(e) => updateSupervisor(s.id, { cor: e.target.value })}
-                  className="w-9 h-9 rounded-lg border border-slate-200 cursor-pointer p-0.5"
-                  title="Cor do supervisor"
-                />
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-5 py-3 border-b border-slate-100 grid grid-cols-[auto_1fr_auto_auto_auto] gap-4 items-center">
+            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold w-8">Cor</span>
+            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Nome</span>
+            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold hidden md:block">Paleta rápida</span>
+            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold w-24 text-right">Produtos</span>
+            <span className="w-16" />
+          </div>
+          <div className="divide-y divide-slate-100">
+            {supervisores.map((s) => (
+              <div key={s.id} className="px-5 py-3 grid grid-cols-[auto_1fr_auto_auto_auto] gap-4 items-center">
+                {/* Color picker */}
+                <div className="relative w-8 h-8">
+                  <input type="color" value={s.cor}
+                    onChange={(e) => updateSupervisor(s.id, { cor: e.target.value })}
+                    className="absolute inset-0 w-full h-full rounded-lg cursor-pointer opacity-0 z-10"
+                    title="Escolher cor" />
+                  <div className="w-8 h-8 rounded-lg border-2 border-white shadow-md ring-1 ring-slate-200 pointer-events-none"
+                    style={{ backgroundColor: s.cor }} />
+                </div>
+
+                {/* Nome */}
+                <input className="input text-sm font-medium" value={s.nome}
+                  onChange={(e) => updateSupervisor(s.id, { nome: e.target.value })} />
+
+                {/* Paleta */}
+                <div className="hidden md:flex items-center gap-1.5">
+                  {CORES_PADRAO.slice(0, 8).map((c) => (
+                    <button key={c}
+                      className={`w-5 h-5 rounded-full border-2 transition-transform hover:scale-110 ${s.cor === c ? "border-slate-900 scale-110" : "border-white"} shadow-sm ring-1 ring-slate-200`}
+                      style={{ backgroundColor: c }}
+                      onClick={() => updateSupervisor(s.id, { cor: c })}
+                      title={c} />
+                  ))}
+                </div>
+
+                {/* Qtd */}
+                <span className="text-xs text-slate-400 font-medium tabular-nums w-24 text-right">
+                  {qtdProdutos(s.id)} produto{qtdProdutos(s.id) !== 1 ? "s" : ""}
+                </span>
+
+                {/* Remover */}
+                <button
+                  className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition-colors w-16 justify-center"
+                  onClick={() => {
+                    if (confirm(`Remover "${s.nome}"? Os produtos atribuídos ficarão sem supervisor.`))
+                      removeSupervisor(s.id);
+                  }}>
+                  <IcoTrash /> Excluir
+                </button>
               </div>
-
-              {/* Nome editável */}
-              <input
-                className="input flex-1"
-                value={s.nome}
-                onChange={(e) => updateSupervisor(s.id, { nome: e.target.value })}
-              />
-
-              {/* Paleta rápida */}
-              <div className="hidden md:flex items-center gap-1">
-                {CORES_PADRAO.slice(0, 6).map((c) => (
-                  <button
-                    key={c}
-                    className="w-5 h-5 rounded-full border border-white ring-1 ring-slate-200"
-                    style={{ backgroundColor: c }}
-                    onClick={() => updateSupervisor(s.id, { cor: c })}
-                    title={c}
-                  />
-                ))}
-              </div>
-
-              <span className="text-xs text-slate-400 w-28 text-right">
-                {qtdProdutos(s.id)} produto(s)
-              </span>
-
-              <button
-                className="btn-danger"
-                onClick={() => {
-                  if (
-                    confirm(
-                      `Remover "${s.nome}"? Os produtos atribuídos a ele ficarão sem supervisor.`
-                    )
-                  )
-                    removeSupervisor(s.id);
-                }}
-              >
-                Remover
-              </button>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
     </div>
