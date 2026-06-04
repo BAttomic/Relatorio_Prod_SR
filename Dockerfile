@@ -17,10 +17,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# standalone já inclui as dependências necessárias (pdfjs-dist, etc.)
+# standalone já inclui as dependências rastreadas
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
+
+# pdfjs-dist usa pdf.worker.mjs via importação dinâmica — o rastreador
+# estático não o detecta; copia o pacote completo como garantia.
+COPY --from=builder /app/node_modules/pdfjs-dist ./node_modules/pdfjs-dist
 
 # pastas persistidas via volume no EasyPanel
 RUN mkdir -p relatorios dados
