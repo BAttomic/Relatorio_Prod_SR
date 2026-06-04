@@ -27,7 +27,8 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/node_modules/pdfjs-dist ./node_modules/pdfjs-dist
 
 # pastas persistidas via volume no EasyPanel
-RUN mkdir -p relatorios dados
+# chmod 777 garante escrita mesmo quando o container roda como usuário não-root
+RUN mkdir -p relatorios dados && chmod 777 relatorios dados
 
 EXPOSE 3000
 CMD ["node", "server.js"]

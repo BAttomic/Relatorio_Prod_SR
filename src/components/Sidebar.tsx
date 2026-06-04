@@ -22,7 +22,7 @@ const NAV = [
 
 export function Sidebar() {
   const pathname = usePathname();
-  const { produtosSemSupervisor, carregado, salvando } = useStore();
+  const { produtosSemSupervisor, carregado, salvando, erroSalvamento } = useStore();
   const pendentes = produtosSemSupervisor.length;
 
   return (
@@ -62,6 +62,13 @@ export function Sidebar() {
             <IcoWarn /> {pendentes} produto{pendentes > 1 ? "s" : ""} sem supervisor
           </div>
           <Link href="/produtos" className="underline font-medium">Atribuir agora →</Link>
+        </div>
+      )}
+
+      {erroSalvamento && (
+        <div className="mx-3 mb-2 rounded-lg border-l-4 border-red-400 bg-red-50 pl-3 pr-3 py-2 text-xs text-red-800">
+          <div className="font-semibold mb-0.5">Falha ao salvar</div>
+          <div className="break-all">{erroSalvamento}</div>
         </div>
       )}
 

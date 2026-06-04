@@ -989,7 +989,9 @@ function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corS
   const [expandido, setExpandido] = useState<string | null>(null);
   const termo = busca.trim().toLowerCase();
   const lista = termo ? produtos.filter((p) => `${p.cod} ${p.produto}`.toLowerCase().includes(termo)) : produtos;
-  const totalCols = (interativo ? 1 : 0) + 3 + (mostrarMeses ? mesesSel.length : 0) + 1;
+  // Na versão interativa as colunas mensais são omitidas (detalhe fica no accordion)
+  const mostrarColunasMeses = mostrarMeses && !interativo;
+  const totalCols = (interativo ? 1 : 0) + 3 + (mostrarColunasMeses ? mesesSel.length : 0) + 1;
 
   return (
     <div className="overflow-x-auto">
@@ -1000,7 +1002,7 @@ function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corS
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-14">Cód.</th>
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Produto</th>
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
-            {mostrarMeses && mesesSel.map((m) => (
+            {mostrarColunasMeses && mesesSel.map((m) => (
               <th key={m.comp} className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-400 font-semibold">
                 {nomeMesAbrev(m.mes)}{anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}
               </th>
@@ -1030,7 +1032,7 @@ function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corS
                       <span className={`text-xs ${p.supKey === SEM ? "text-red-600 font-medium" : "text-slate-500"}`}>{nomeSup(p.supKey)}</span>
                     </span>
                   </td>
-                  {mostrarMeses && p.porMes.map((v, i) => (
+                  {mostrarColunasMeses && p.porMes.map((v, i) => (
                     <td key={i} className="py-1.5 px-2 text-right tabular-nums text-slate-500 text-xs">{formatNumero(v)}</td>
                   ))}
                   <td className="py-1.5 px-2 text-right tabular-nums font-bold text-slate-900">{formatNumero(p.total)}</td>

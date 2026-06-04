@@ -31,6 +31,7 @@ export interface ProdutoConhecido {
 interface StoreCtx {
   carregado: boolean;
   salvando: boolean;
+  erroSalvamento: string | null;
   dir: string;
   pastaExiste: boolean;
 
@@ -62,6 +63,7 @@ function chaveData(periodoDe: string): number {
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [carregado, setCarregado] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [erroSalvamento, setErroSalvamento] = useState<string | null>(null);
   const [dir, setDir] = useState("");
   const [pastaExiste, setPastaExiste] = useState(false);
 
@@ -99,12 +101,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const persistir = useCallback(
     async (sup: Supervisor[], mp: MapaSupervisores) => {
       setSalvando(true);
+      setErroSalvamento(null);
       try {
-        await fetch("/api/config", {
+        const res = await fetch("/api/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ supervisores: sup, mapa: mp }),
         });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.erro ?? "Erro desconhecido");
+      } catch (e: any) {
+        setErroSalvamento(e?.message ?? String(e));
       } finally {
         setSalvando(false);
       }
@@ -218,6 +225,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value: StoreCtx = {
     carregado,
     salvando,
+    erroSalvamento,
     dir,
     pastaExiste,
     supervisores,
