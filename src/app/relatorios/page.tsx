@@ -45,6 +45,11 @@ const IcoWarn = () => (
     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
   </svg>
 );
+const IcoPresent = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+  </svg>
+);
 
 export default function RelatoriosPage() {
   const { relatorios, supervisores, mapa, carregado } = useStore();
@@ -73,6 +78,18 @@ export default function RelatoriosPage() {
       inicializado.current = true;
     }
   }, [mesesDisponiveis]);
+
+  // Auto-exportar PDF quando aberto pelo Modo Apresentação (/relatorios?print=1).
+  const autoPrintRef = useRef(false);
+  useEffect(() => {
+    if (autoPrintRef.current || !carregado || typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("print") !== "1") return;
+    if (selecionados.size === 0) return; // espera a seleção inicial
+    autoPrintRef.current = true;
+    window.history.replaceState(null, "", "/relatorios");
+    const t = setTimeout(() => window.print(), 700); // deixa os gráficos renderizarem
+    return () => clearTimeout(t);
+  }, [carregado, selecionados]);
 
   const anosPresentes = useMemo(
     () => Array.from(new Set(mesesDisponiveis.map((m) => m.ano))).sort(),
@@ -231,6 +248,11 @@ export default function RelatoriosPage() {
             <p className="text-sm text-slate-500 mt-0.5">Selecione o período e exporte em PDF ou CSV.</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/apresentacao"
+              className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold bg-brand-600 text-white hover:bg-brand-700 transition-colors shadow-sm">
+              <IcoPresent /> Modo Apresentação
+            </Link>
             <button
               onClick={exportarCSV}
               className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors shadow-sm">

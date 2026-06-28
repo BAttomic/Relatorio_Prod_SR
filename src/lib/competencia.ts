@@ -89,6 +89,13 @@ export function competenciaDoNome(nomeArquivo: string): Competencia | null {
   let ano: number | null = null;
 
   for (const t of tokens) {
+    // Mês + ano colados, ex.: "JAN24" (arquivo "PRO. JAN24.pdf").
+    const colado = t.match(/^([A-Z]{3})(\d{2}|\d{4})$/);
+    if (colado && MESES[colado[1]] !== undefined) {
+      mes = MESES[colado[1]];
+      ano = normalizarAno(parseInt(colado[2], 10));
+      continue;
+    }
     if (mes === null && MESES[t] !== undefined) {
       mes = MESES[t];
       continue;
