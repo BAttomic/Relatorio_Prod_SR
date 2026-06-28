@@ -79,18 +79,6 @@ export default function RelatoriosPage() {
     }
   }, [mesesDisponiveis]);
 
-  // Auto-exportar PDF quando aberto pelo Modo Apresentação (/relatorios?print=1).
-  const autoPrintRef = useRef(false);
-  useEffect(() => {
-    if (autoPrintRef.current || !carregado || typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("print") !== "1") return;
-    if (selecionados.size === 0) return; // espera a seleção inicial
-    autoPrintRef.current = true;
-    window.history.replaceState(null, "", "/relatorios");
-    const t = setTimeout(() => window.print(), 700); // deixa os gráficos renderizarem
-    return () => clearTimeout(t);
-  }, [carregado, selecionados]);
-
   const anosPresentes = useMemo(
     () => Array.from(new Set(mesesDisponiveis.map((m) => m.ano))).sort(),
     [mesesDisponiveis]

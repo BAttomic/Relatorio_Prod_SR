@@ -12,10 +12,13 @@ import { useRouter } from "next/navigation";
 import { useStore } from "@/components/Store";
 import { formatNumero, formatPercent } from "@/lib/format";
 import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia";
-import type { RelatorioImportado } from "@/lib/types";
+import type { RelatorioImportado, Supervisor } from "@/lib/types";
 
 const SEM = "__sem__";
 const PALETA = ["#599cff", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#22d3ee", "#fb923c", "#4ade80", "#e879f9", "#38bdf8"];
+
+type Unidade = "mes" | "semestre" | "ano";
+interface Periodo { key: string; label: string; curto: string; meses: MesInfo[]; }
 
 interface MesInfo { comp: string; mes: number; ano: number; rel: RelatorioImportado; }
 interface LinhaProduto { cod: string; produto: string; supKey: string; porMes: number[]; total: number; }
@@ -90,6 +93,46 @@ function computeStats(meses: MesInfo[], mapa: Record<string, string>): Stats {
   return { porMes, totalGeral, mediaMensal, melhorMesIdx, totalPorSup, chaves, produtos, slope, variacaoPeriodo, paretoCount };
 }
 
+/** Produção de um mês, filtrada por supervisor ("todos" = total geral). */
+function valorMes(mi: MesInfo, sup: string, mapa: Record<string, string>): number {
+  if (sup === "todos") return mi.rel.itens.reduce((s, i) => s + i.producao, 0);
+  let s = 0;
+  for (const it of mi.rel.itens) if ((mapa[it.cod] ?? SEM) === sup) s += it.producao;
+  return s;
+}
+
+/** Agrupa os meses disponíveis em períodos (mês, semestre ou ano). */
+function buildPeriodos(meses: MesInfo[], unidade: Unidade): Periodo[] {
+  const grupos = new Map<string, Periodo>();
+  for (const mi of meses) {
+    let key: string, label: string, curto: string, ordem: number;
+    if (unidade === "mes") {
+      key = mi.comp;
+      label = `${capitalizar(nomeMes(mi.mes))} / ${mi.ano}`;
+      curto = `${nomeMesAbrev(mi.mes)}/${String(mi.ano).slice(-2)}`;
+      ordem = mi.ano * 100 + mi.mes;
+    } else if (unidade === "semestre") {
+      const sem = mi.mes <= 6 ? 1 : 2;
+      key = `${mi.ano}-S${sem}`;
+      label = `${sem}º semestre / ${mi.ano}`;
+      curto = `${sem}ºsem ${String(mi.ano).slice(-2)}`;
+      ordem = mi.ano * 10 + sem;
+    } else {
+      key = `${mi.ano}`;
+      label = `Ano ${mi.ano}`;
+      curto = String(mi.ano);
+      ordem = mi.ano;
+    }
+    let g = grupos.get(key);
+    if (!g) { g = { key, label, curto, meses: [] }; grupos.set(key, g); (g as any)._o = ordem; }
+    g.meses.push(mi);
+  }
+  const arr = Array.from(grupos.values());
+  arr.forEach((p) => p.meses.sort((a, b) => a.ano - b.ano || a.mes - b.mes));
+  arr.sort((a, b) => (a as any)._o - (b as any)._o);
+  return arr;
+}
+
 /** Anima a entrada (barras crescendo): false no mount, true no próximo frame. */
 function useGrow(): boolean {
   const [grown, setGrown] = useState(false);
@@ -102,12 +145,8 @@ function useGrow(): boolean {
 
 // ─── ícones ───
 const Ico = {
-  prev: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6" /></svg>,
-  next: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6" /></svg>,
   play: <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4" /></svg>,
   pause: <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>,
-  full: <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></svg>,
-  download: <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>,
   close: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>,
 };
 
@@ -145,18 +184,12 @@ export default function ApresentacaoPage() {
   const corSup = useCallback((k: string) => k === SEM ? "#f87171" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8", [supervisores]);
 
   // ── estados das comparações ──
-  const [periodoA, setPeriodoA] = useState<string>("");
-  const [periodoB, setPeriodoB] = useState<string>("");
+  const [cmpUnidade, setCmpUnidade] = useState<Unidade>("semestre");
+  const [cmpSup, setCmpSup] = useState<string>("todos");
+  const [cmpA, setCmpA] = useState<string>("");
+  const [cmpB, setCmpB] = useState<string>("");
   const [produtosCmp, setProdutosCmp] = useState<Set<string>>(new Set());
   const [supsCmp, setSupsCmp] = useState<Set<string>>(new Set());
-  const initRef = useRef(false);
-  useEffect(() => {
-    if (initRef.current || mesesDisponiveis.length === 0) return;
-    initRef.current = true;
-    const n = mesesDisponiveis.length;
-    setPeriodoB(mesesDisponiveis[n - 1].comp);
-    setPeriodoA(mesesDisponiveis[Math.max(0, n - 2)].comp);
-  }, [mesesDisponiveis]);
   useEffect(() => {
     // sincroniza seleção de produtos/sup com o escopo atual
     setProdutosCmp(new Set(stats.produtos.slice(0, 3).map((p) => p.cod)));
@@ -171,16 +204,15 @@ export default function ApresentacaoPage() {
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", render: () => <SlideSupervisores stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
-    if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} a={periodoA} b={periodoB} setA={setPeriodoA} setB={setPeriodoB} nomeSup={nomeSup} corSup={corSup} /> });
+    if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={cmpUnidade} setUnidade={setCmpUnidade} sup={cmpSup} setSup={setCmpSup} a={cmpA} b={cmpB} setA={setCmpA} setB={setCmpB} nomeSup={nomeSup} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "cmp-produto", render: () => <SlideCmpProduto stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={produtosCmp} setSel={setProdutosCmp} /> });
     if (stats.chaves.filter((k) => k !== SEM).length >= 2) arr.push({ id: "cmp-sup", render: () => <SlideCmpSupervisor stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={supsCmp} setSel={setSupsCmp} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
     return arr;
-  }, [stats, mesesSel, mesesDisponiveis, escopo, anosMultiplos, nomeSup, corSup, mapa, periodoA, periodoB, produtosCmp, supsCmp]);
+  }, [stats, mesesSel, mesesDisponiveis, escopo, anosMultiplos, nomeSup, corSup, mapa, supervisores, cmpUnidade, cmpSup, cmpA, cmpB, produtosCmp, supsCmp]);
 
   const [idx, setIdx] = useState(0);
   const [auto, setAuto] = useState(false);
-  const [isFull, setIsFull] = useState(false);
   const total = slides.length;
   const clampedIdx = Math.min(idx, total - 1);
 
@@ -196,29 +228,9 @@ export default function ApresentacaoPage() {
     return () => clearTimeout(t);
   }, [auto, clampedIdx, total]);
 
-  const sair = useCallback(() => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    router.push("/relatorios");
-  }, [router]);
+  const sair = useCallback(() => { router.push("/relatorios"); }, [router]);
 
-  const toggleFull = useCallback(() => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else document.documentElement.requestFullscreen().catch(() => {});
-  }, []);
-
-  // "Baixar PDF" → reaproveita o relatório completo (A4) e dispara o Exportar PDF.
-  const baixarPDF = useCallback(() => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    router.push("/relatorios?print=1");
-  }, [router]);
-
-  useEffect(() => {
-    const onFs = () => setIsFull(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
-
-  // atalhos de teclado
+  // atalhos de teclado (tela cheia fica por conta do F11 do Windows)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -228,20 +240,15 @@ export default function ApresentacaoPage() {
         case "ArrowLeft": case "PageUp": e.preventDefault(); setAuto(false); ant(); break;
         case "Home": setAuto(false); irPara(0); break;
         case "End": setAuto(false); irPara(total - 1); break;
-        case "f": case "F": toggleFull(); break;
         case "p": case "P": setAuto((a) => !a); break;
-        case "b": case "B": baixarPDF(); break;
-        case "Escape":
-          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-          else sair();
-          break;
+        case "Escape": sair(); break;
         default:
           if (/^[1-9]$/.test(e.key)) { setAuto(false); irPara(parseInt(e.key) - 1); }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prox, ant, irPara, total, toggleFull, sair, baixarPDF]);
+  }, [prox, ant, irPara, total, sair]);
 
   // ── estados de carregamento / vazio ──
   if (!carregado) {
@@ -266,7 +273,7 @@ export default function ApresentacaoPage() {
         <div className="absolute -bottom-52 -left-40 w-[40rem] h-[40rem] rounded-full opacity-[0.10] blur-3xl" style={{ background: "radial-gradient(circle, #a78bfa, transparent 70%)" }} />
       </div>
 
-      {/* topo */}
+      {/* topo: só a marca + uma saída discreta */}
       <header className="relative shrink-0 flex items-center justify-between px-8 pt-5">
         <div className="flex items-center gap-3">
           <div className="bg-white rounded-md p-1.5 shadow-lg">
@@ -274,15 +281,10 @@ export default function ApresentacaoPage() {
           </div>
           <span className="text-xs font-semibold uppercase tracking-[0.25em] text-slate-400">Relatório de Produção</span>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-xs tabular-nums text-slate-500 font-medium">{clampedIdx + 1} / {total}</span>
-          <button onClick={baixarPDF} title="Baixar PDF do relatório completo (B)" className="aprez-ctrl h-9 px-3.5 gap-2 !rounded-full text-sm font-semibold">{Ico.download}<span className="hidden sm:inline">Baixar PDF</span></button>
-          <button onClick={toggleFull} title="Tela cheia (F)" className="aprez-ctrl w-9 h-9">{Ico.full}</button>
-          <button onClick={sair} title="Sair (Esc)" className="aprez-ctrl w-9 h-9">{Ico.close}</button>
-        </div>
+        <button onClick={sair} title="Sair (Esc)" className="aprez-ctrl w-9 h-9 opacity-40 hover:opacity-100">{Ico.close}</button>
       </header>
 
-      {/* conteúdo do slide */}
+      {/* conteúdo do slide (clique avança; setas navegam) */}
       <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 flex flex-col justify-center"
         onClick={(e) => { if (e.target === e.currentTarget) { setAuto(false); prox(); } }}>
         <div key={clampedIdx} className="w-full max-w-[1500px] mx-auto">
@@ -290,28 +292,13 @@ export default function ApresentacaoPage() {
         </div>
       </main>
 
-      {/* rodapé / controles */}
-      <footer className="relative shrink-0 px-8 pb-5 pt-2 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <button onClick={() => { setAuto(false); ant(); }} disabled={clampedIdx === 0} title="Anterior (←)" className="aprez-ctrl w-11 h-11">{Ico.prev}</button>
-          <button onClick={() => { setAuto(false); prox(); }} disabled={clampedIdx === total - 1} title="Próximo (→)" className="aprez-ctrl w-11 h-11">{Ico.next}</button>
-          <button onClick={() => setAuto((a) => !a)} title="Auto-play (P)" className="aprez-ctrl w-11 h-11" data-on={auto} style={auto ? { background: "var(--aprez-accent)", color: "#fff", borderColor: "var(--aprez-accent)" } : undefined}>
-            {auto ? Ico.pause : Ico.play}
-          </button>
-        </div>
-
-        {/* dots */}
-        <div className="flex items-center gap-1.5 flex-wrap justify-center">
-          {slides.map((s, i) => (
-            <button key={s.id} onClick={() => { setAuto(false); irPara(i); }} title={s.id}
-              className="h-2 rounded-full transition-all"
-              style={{ width: i === clampedIdx ? 26 : 8, background: i === clampedIdx ? "var(--aprez-accent)" : "rgba(255,255,255,0.22)" }} />
-          ))}
-        </div>
-
-        <div className="text-xs text-slate-500 tabular-nums hidden md:block">
-          {new Date().toLocaleDateString("pt-BR")}
-        </div>
+      {/* rodapé: só o auto-play */}
+      <footer className="relative shrink-0 px-8 pb-5 pt-2 flex items-center justify-center">
+        <button onClick={() => setAuto((a) => !a)} title="Apresentar automaticamente (P)"
+          className="aprez-ctrl h-11 px-5 gap-2 !rounded-full text-sm font-semibold"
+          data-on={auto} style={auto ? { background: "var(--aprez-accent)", color: "#fff", borderColor: "var(--aprez-accent)" } : undefined}>
+          {auto ? Ico.pause : Ico.play}<span>{auto ? "Pausar" : "Auto-play"}</span>
+        </button>
       </footer>
     </div>
   );
@@ -691,47 +678,83 @@ function SlideCmpSupervisor({ stats, mesesSel, anosMultiplos, sel, setSel, nomeS
   );
 }
 
-/* ─── Slide: Comparar períodos (mês A vs mês B) ─── */
-function SlideCmpPeriodo({ meses, mapa, a, b, setA, setB, nomeSup, corSup }: {
-  meses: MesInfo[]; mapa: Record<string, string>; a: string; b: string;
-  setA: (c: string) => void; setB: (c: string) => void; nomeSup: (k: string) => string; corSup: (k: string) => string;
+/* ─── Mini gráfico de barras por mês (usado na comparação de períodos) ─── */
+function MiniBarras({ serie, cor, max, grown }: {
+  serie: { label: string; val: number }[]; cor: string; max: number; grown: boolean;
+}) {
+  const n = Math.max(serie.length, 1);
+  const W = Math.max(280, n * 78), H = 210, PL = 44, PR = 12, PT = 26, PB = 34;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const slot = cW / n, barW = Math.min(slot * 0.62, 56);
+  const cx = (i: number) => PL + i * slot + slot / 2;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="rgba(255,255,255,0.14)" strokeWidth={1} />
+      {serie.map((s, i) => {
+        const bh = grown ? Math.max(2, (s.val / max) * cH) : 0;
+        const bx = cx(i) - barW / 2, by = PT + cH - bh;
+        return (
+          <g key={i}>
+            <rect className="aprez-grow" x={bx} y={by} width={barW} height={bh} rx={5} fill={cor} />
+            <text x={cx(i)} y={by - 8} textAnchor="middle" fontSize={15} fontWeight={700} fill="#e2e8f0" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .5s" }}>{s.val > 0 ? fmtK(s.val) : ""}</text>
+            <text x={cx(i)} y={PT + cH + 22} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{s.label}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/* ─── Slide: Comparar períodos (semestre / ano / mês, filtrável por supervisor) ─── */
+function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, setSup, a, b, setA, setB, nomeSup }: {
+  meses: MesInfo[]; mapa: Record<string, string>; supervisores: Supervisor[];
+  unidade: Unidade; setUnidade: (u: Unidade) => void; sup: string; setSup: (s: string) => void;
+  a: string; b: string; setA: (c: string) => void; setB: (c: string) => void; nomeSup: (k: string) => string;
 }) {
   const grown = useGrow();
-  const miA = meses.find((m) => m.comp === a);
-  const miB = meses.find((m) => m.comp === b);
-  const stA = useMemo(() => miA ? computeStats([miA], mapa) : null, [miA, mapa]);
-  const stB = useMemo(() => miB ? computeStats([miB], mapa) : null, [miB, mapa]);
+  const periodos = useMemo(() => buildPeriodos(meses, unidade), [meses, unidade]);
 
-  const rotulo = (mi?: MesInfo) => mi ? `${capitalizar(nomeMes(mi.mes))}/${String(mi.ano).slice(-2)}` : "—";
-  const delta = stA && stB && stA.totalGeral > 0 ? (stB.totalGeral - stA.totalGeral) / stA.totalGeral : 0;
+  // garante A/B válidos para a unidade atual (B = mais recente, A = anterior)
+  useEffect(() => {
+    const keys = periodos.map((p) => p.key);
+    if (keys.length === 0) return;
+    if (!keys.includes(b)) setB(keys[keys.length - 1]);
+    if (!keys.includes(a)) setA(keys[Math.max(0, keys.length - 2)]);
+  }, [periodos, a, b, setA, setB]);
 
-  // supervisores presentes em qualquer um dos dois
-  const sups = useMemo(() => {
-    const set = new Set<string>();
-    [stA, stB].forEach((s) => s?.chaves.forEach((k) => set.add(k)));
-    return Array.from(set).sort((x, y) => (stB?.totalPorSup.get(y) ?? 0) - (stB?.totalPorSup.get(x) ?? 0));
-  }, [stA, stB]);
-  const maxSup = Math.max(1, ...sups.map((k) => Math.max(stA?.totalPorSup.get(k) ?? 0, stB?.totalPorSup.get(k) ?? 0)));
+  const pA = periodos.find((p) => p.key === a);
+  const pB = periodos.find((p) => p.key === b);
 
-  // maiores variações de produto
-  const movers = useMemo(() => {
-    if (!stA || !stB) return [] as { produto: string; va: number; vb: number; d: number }[];
-    const mapaA = new Map(stA.produtos.map((p) => [p.cod, p]));
-    const mapaB = new Map(stB.produtos.map((p) => [p.cod, p]));
-    const cods = new Set([...mapaA.keys(), ...mapaB.keys()]);
-    const arr = Array.from(cods).map((cod) => {
-      const va = mapaA.get(cod)?.total ?? 0, vb = mapaB.get(cod)?.total ?? 0;
-      return { produto: (mapaB.get(cod) ?? mapaA.get(cod))!.produto, va, vb, d: vb - va };
-    });
-    return arr.sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 5);
-  }, [stA, stB]);
+  const serie = (p?: Periodo) => (p ? p.meses.map((mi) => ({ label: nomeMesAbrev(mi.mes), val: valorMes(mi, sup, mapa) })) : []);
+  const serieA = serie(pA), serieB = serie(pB);
+  const totalA = serieA.reduce((s, x) => s + x.val, 0);
+  const totalB = serieB.reduce((s, x) => s + x.val, 0);
+  const maxBar = Math.max(1, ...serieA.map((s) => s.val), ...serieB.map((s) => s.val));
+  const delta = totalA > 0 ? (totalB - totalA) / totalA : 0;
+  const supLabel = sup === "todos" ? "Todos os supervisores" : nomeSup(sup);
 
-  const Sel = ({ valor, set, cor }: { valor: string; set: (c: string) => void; cor: string }) => (
+  const SelPeriodo = ({ valor, set, cor }: { valor: string; set: (c: string) => void; cor: string }) => (
     <select value={valor} onChange={(e) => set(e.target.value)}
-      className="bg-transparent border rounded-lg px-3 py-1.5 text-lg font-bold outline-none cursor-pointer"
+      className="bg-transparent border rounded-lg px-3 py-1.5 text-base font-bold outline-none cursor-pointer max-w-[14rem]"
       style={{ borderColor: cor, color: "#fff" }}>
-      {meses.map((m) => <option key={m.comp} value={m.comp} style={{ background: "#0f1629", color: "#fff" }}>{capitalizar(nomeMes(m.mes))} / {m.ano}</option>)}
+      {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629", color: "#fff" }}>{p.label}</option>)}
     </select>
+  );
+
+  const Painel = ({ titulo, cor, periodo, serie: s, total }: { titulo: string; cor: string; periodo?: Periodo; serie: { label: string; val: number }[]; total: number }) => (
+    <div className="rounded-2xl border p-5 md:p-6 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: cor + "55" }}>
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <span className="text-xs uppercase tracking-widest text-slate-400">{titulo}</span>
+        <SelPeriodo valor={periodo === pA ? a : b} set={periodo === pA ? setA : setB} cor={cor} />
+      </div>
+      <div className="flex items-end gap-2 mb-1">
+        <span className="text-4xl md:text-5xl font-black text-white tabular-nums leading-none">{formatNumero(total)}</span>
+        <span className="text-slate-500 text-sm mb-1">peças no período</span>
+      </div>
+      {s.length > 0
+        ? <MiniBarras serie={s} cor={cor} max={maxBar} grown={grown} />
+        : <div className="text-slate-500 text-sm py-8 text-center">Sem dados neste período para o supervisor escolhido.</div>}
+    </div>
   );
 
   return (
@@ -739,69 +762,36 @@ function SlideCmpPeriodo({ meses, mapa, a, b, setA, setB, nomeSup, corSup }: {
       <Kicker>Comparativo</Kicker>
       <Titulo>Período vs período</Titulo>
 
-      {/* cabeçalho com os dois totais */}
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-6 md:gap-8 mb-8">
-        <div className="rounded-2xl border p-6 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: "#599cff55" }}>
-          <div className="flex items-center justify-between mb-2"><span className="text-xs uppercase tracking-widest text-slate-400">Período A</span><Sel valor={a} set={setA} cor="#599cff" /></div>
-          <div className="text-5xl md:text-6xl font-black text-white tabular-nums">{stA ? formatNumero(stA.totalGeral) : "—"}</div>
-          <div className="text-slate-500 text-sm mt-1">peças</div>
+      {/* controles: granularidade + supervisor */}
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: "var(--aprez-border)" }}>
+          {([["mes", "Mês"], ["semestre", "Semestre"], ["ano", "Ano"]] as [Unidade, string][]).map(([u, lbl]) => (
+            <button key={u} onClick={() => setUnidade(u)}
+              className="px-4 py-2 text-sm font-semibold transition-colors"
+              style={unidade === u ? { background: "var(--aprez-accent)", color: "#fff" } : { color: "#94a3b8" }}>{lbl}</button>
+          ))}
         </div>
-        <div className="text-center aprez-in-scale" style={{ animationDelay: "0.15s" }}>
-          <div className="text-xs uppercase tracking-widest text-slate-400 mb-1">Variação</div>
-          <div className="text-4xl md:text-5xl"><Delta pct={delta} /></div>
-          <div className="text-slate-500 text-sm mt-1 tabular-nums">{stA && stB ? `${stB.totalGeral - stA.totalGeral >= 0 ? "+" : ""}${formatNumero(stB.totalGeral - stA.totalGeral)} peças` : ""}</div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs uppercase tracking-widest text-slate-500">Supervisor</span>
+          <select value={sup} onChange={(e) => setSup(e.target.value)}
+            className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
+            style={{ borderColor: "var(--aprez-border)" }}>
+            <option value="todos" style={{ background: "#0f1629" }}>Todos os supervisores</option>
+            {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
+          </select>
         </div>
-        <div className="rounded-2xl border p-6 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: "#34d39955", animationDelay: "0.1s" }}>
-          <div className="flex items-center justify-between mb-2"><span className="text-xs uppercase tracking-widest text-slate-400">Período B</span><Sel valor={b} set={setB} cor="#34d399" /></div>
-          <div className="text-5xl md:text-6xl font-black text-white tabular-nums">{stB ? formatNumero(stB.totalGeral) : "—"}</div>
-          <div className="text-slate-500 text-sm mt-1">peças</div>
-        </div>
+        <span className="text-xs text-slate-500">Valores mensais agrupados · total do período · {supLabel}</span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* por supervisor */}
-        <div className="aprez-in" style={{ animationDelay: "0.2s" }}>
-          <div className="text-sm uppercase tracking-widest text-slate-400 mb-3">Por supervisor</div>
-          <div className="space-y-3">
-            {sups.map((k) => {
-              const va = stA?.totalPorSup.get(k) ?? 0, vb = stB?.totalPorSup.get(k) ?? 0;
-              return (
-                <div key={k}>
-                  <div className="flex items-center justify-between text-sm mb-1">
-                    <span className={`font-semibold ${k === SEM ? "text-rose-400" : "text-white"}`}>{nomeSup(k)}</span>
-                    <span className="tabular-nums text-slate-400">{formatNumero(va)} → <strong className="text-white">{formatNumero(vb)}</strong> {va > 0 && <Delta pct={(vb - va) / va} className="ml-1 text-xs" />}</span>
-                  </div>
-                  <div className="flex gap-1 items-center h-5">
-                    <div className="h-2 rounded-full overflow-hidden flex-1 flex justify-end" style={{ background: "rgba(255,255,255,0.05)" }}>
-                      <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(va / maxSup) * 100}%` : "0%", background: corSup(k), opacity: 0.45 }} />
-                    </div>
-                    <div className="h-2 rounded-full overflow-hidden flex-1" style={{ background: "rgba(255,255,255,0.05)" }}>
-                      <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(vb / maxSup) * 100}%` : "0%", background: corSup(k) }} />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-            <div className="text-xs text-slate-500 pt-1">Esquerda = {rotulo(miA)} (claro) · Direita = {rotulo(miB)} (cheio)</div>
-          </div>
+      {/* painéis A / Δ / B */}
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-stretch gap-5 md:gap-6">
+        <Painel titulo="Período A" cor="#599cff" periodo={pA} serie={serieA} total={totalA} />
+        <div className="flex md:flex-col items-center justify-center gap-2 aprez-in-scale" style={{ animationDelay: "0.15s" }}>
+          <div className="text-xs uppercase tracking-widest text-slate-400">Variação</div>
+          <div className="text-4xl md:text-5xl"><Delta pct={delta} /></div>
+          <div className="text-slate-500 text-sm tabular-nums">{totalB - totalA >= 0 ? "+" : ""}{formatNumero(totalB - totalA)}</div>
         </div>
-
-        {/* maiores variações */}
-        <div className="aprez-in" style={{ animationDelay: "0.3s" }}>
-          <div className="text-sm uppercase tracking-widest text-slate-400 mb-3">Maiores variações de produto</div>
-          <div className="space-y-2.5">
-            {movers.map((m) => (
-              <div key={m.produto} className="flex items-center justify-between rounded-xl border px-4 py-3" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
-                <span className="font-semibold text-white truncate mr-3">{m.produto}</span>
-                <span className="shrink-0 flex items-center gap-3 tabular-nums">
-                  <span className="text-slate-500 text-sm">{formatNumero(m.va)} → {formatNumero(m.vb)}</span>
-                  <span className={`font-black ${m.d >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{m.d >= 0 ? "+" : ""}{formatNumero(m.d)}</span>
-                </span>
-              </div>
-            ))}
-            {movers.length === 0 && <div className="text-slate-500">Sem dados suficientes.</div>}
-          </div>
-        </div>
+        <Painel titulo="Período B" cor="#34d399" periodo={pB} serie={serieB} total={totalB} />
       </div>
     </div>
   );
