@@ -368,7 +368,7 @@ export default function ApresentacaoPage() {
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", kicker: "Linha do tempo · análise" + kCmp, titulo: cmp ? "Evolução · A vs B" : "Evolução e tendência", render: () => cmp ? <SlideEvolucaoCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} /> : <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
     if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking" + kCmp, titulo: cmp ? "Top produtos · A vs B" : "Top 10 produtos", render: () => cmp ? <SlideRankingCmp stats={stats} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
-    if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento" + kCmp, titulo: cmp ? "Famílias · A vs B" : "Análise por família", render: () => cmp ? <SlideFamiliasCmp stats={stats} cmp={cmp} /> : <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
+    if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento" + kCmp, titulo: cmp ? "Famílias · A vs B" : "Análise por família", render: () => cmp ? <SlideFamiliasCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} /> : <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: "Supervisores · participação e evolução" + kCmp, titulo: cmp ? "Supervisores · A vs B" : "Supervisores", render: () => cmp ? <SlideSupervisoresCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
     if (podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo mesesA={mesesSel} mesesB={mesesBSel} mapa={mapa} supervisores={supervisores} sup={cmpSup} setSup={setCmpSup} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", full: true, render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
@@ -936,16 +936,23 @@ function TrendCol({ stats, anos, titulo, cor }: { stats: Stats; anos: boolean; t
   );
 }
 
-/** Coluna de famílias (Família A vs B): ranking de famílias com barras. */
-function FamiliaRankCol({ produtos, nMeses, titulo, cor, totalGeral }: { produtos: LinhaProduto[]; nMeses: number; titulo: string; cor: string; totalGeral: number }) {
+/** Coluna de famílias (Família A vs B): ranking + evolução da família principal. */
+function FamiliaRankCol({ produtos, meses, titulo, cor, totalGeral, anos }: { produtos: LinhaProduto[]; meses: MesInfo[]; titulo: string; cor: string; totalGeral: number; anos: boolean }) {
   const grown = useGrow();
   const { show, hide } = useTip();
-  const familias = useMemo(() => agruparFamilias(produtos, nMeses).slice(0, 8), [produtos, nMeses]);
-  const max = Math.max(1, ...familias.map((f) => f.total));
+  const nMeses = meses.length;
+  const familias = useMemo(() => agruparFamilias(produtos, nMeses), [produtos, nMeses]);
+  const top = familias.slice(0, 5);
+  const max = Math.max(1, ...top.map((f) => f.total));
+  const principal = familias[0];
+  const rotMes = meses.map((m) => `${nomeMesAbrev(m.mes)}${anos ? "/" + String(m.ano).slice(-2) : ""}`);
+  const g = principal ? agruparSerie(principal.porMes, rotMes) : { vals: [] as number[], rots: [] as string[] };
+  const temEvol = nMeses >= 2 && !!principal;
   return (
     <CmpColuna titulo={titulo} cor={cor}>
-      <div className="flex-1 min-h-0 flex flex-col justify-between gap-2">
-        {familias.map((f) => (
+      {/* topo: ranking das famílias (compacto) */}
+      <div className="space-y-2 shrink-0 mb-3">
+        {top.map((f) => (
           <div key={f.nome} style={{ cursor: "pointer" }}
             onMouseMove={(e) => show({ titulo: f.nome, linhas: [{ k: "Produção", v: `${formatNumero(f.total)} pç`, cor }, { k: "Do total", v: formatPercent(f.total / Math.max(totalGeral, 1)) }, { k: "Variações", v: String(f.variacoes.length) }] }, e.clientX, e.clientY)}
             onMouseLeave={hide}>
@@ -959,6 +966,13 @@ function FamiliaRankCol({ produtos, nMeses, titulo, cor, totalGeral }: { produto
           </div>
         ))}
       </div>
+      {/* embaixo: evolução da família líder (barras + média móvel + tendência) */}
+      {temEvol && (
+        <>
+          <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-1 shrink-0 truncate">Evolução · {principal.nome}</div>
+          <div className="flex-1 min-h-0"><ComboChart vals={g.vals} rots={g.rots} cor={cor} grown={grown} /></div>
+        </>
+      )}
     </CmpColuna>
   );
 }
@@ -1034,13 +1048,13 @@ function SlideEvolucaoCmp({ stats, anosMultiplos, cmp }: { stats: Stats; anosMul
   );
 }
 
-function SlideFamiliasCmp({ stats, cmp }: { stats: Stats; cmp: NonNullable<CmpProp> }) {
+function SlideFamiliasCmp({ stats, anosMultiplos, cmp }: { stats: Stats; anosMultiplos: boolean; cmp: NonNullable<CmpProp> }) {
   return (
     <div className="h-full flex flex-col">
-      <p className="text-slate-400 text-sm mb-3 shrink-0">Famílias de produto mais relevantes em cada período — compare a composição de A e B.</p>
+      <p className="text-slate-400 text-sm mb-3 shrink-0">Famílias de produto mais relevantes em cada período — ranking e evolução da família líder.</p>
       <div className="grid grid-cols-2 gap-5 flex-1 min-h-0">
-        <FamiliaRankCol produtos={stats.produtos} nMeses={stats.porMes.length} titulo={cmp.lblA} cor="#599cff" totalGeral={stats.totalGeral} />
-        <FamiliaRankCol produtos={cmp.statsB.produtos} nMeses={cmp.statsB.porMes.length} titulo={cmp.lblB} cor="#34d399" totalGeral={cmp.statsB.totalGeral} />
+        <FamiliaRankCol produtos={stats.produtos} meses={stats.porMes.map((p) => p.info)} titulo={cmp.lblA} cor="#599cff" totalGeral={stats.totalGeral} anos={anosMultiplos} />
+        <FamiliaRankCol produtos={cmp.statsB.produtos} meses={cmp.statsB.porMes.map((p) => p.info)} titulo={cmp.lblB} cor="#34d399" totalGeral={cmp.statsB.totalGeral} anos={cmp.anosMultiplosB} />
       </div>
     </div>
   );
