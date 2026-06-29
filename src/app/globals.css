@@ -195,3 +195,22 @@ body {
   border-color: var(--aprez-accent);
 }
 
+/* Scrollbar fina para listas com rolagem local (ex.: famílias) */
+.aprez-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.aprez-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.aprez-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.aprez-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+}
+.aprez-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+

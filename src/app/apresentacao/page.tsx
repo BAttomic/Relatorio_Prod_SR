@@ -367,8 +367,8 @@ export default function ApresentacaoPage() {
     const kCmp = cmp ? " · A vs B" : "";
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", kicker: "Linha do tempo · análise" + kCmp, titulo: cmp ? "Evolução · A vs B" : "Evolução e tendência", render: () => cmp ? <SlideEvolucaoCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} /> : <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
     if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
-    if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking" + kCmp, titulo: cmp ? "Top produtos · A vs B" : "Top 10 produtos", render: () => cmp ? <SlideRankingCmp stats={stats} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
-    if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento" + kCmp, titulo: cmp ? "Famílias · A vs B" : "Análise por família", render: () => cmp ? <SlideFamiliasCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} /> : <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
+    if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking" + kCmp, titulo: cmp ? "Top produtos · A vs B" : "Ranking de produtos", render: () => cmp ? <SlideRankingCmp stats={stats} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
+    if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento" + kCmp, titulo: cmp ? "Famílias · A vs B" : "Análise por família", render: () => cmp ? <SlideFamiliasCmp stats={stats} cmp={cmp} sel={familiaSel} setSel={setFamiliaSel} /> : <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: "Supervisores · participação e evolução" + kCmp, titulo: cmp ? "Supervisores · A vs B" : "Supervisores", render: () => cmp ? <SlideSupervisoresCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
     if (podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo mesesA={mesesSel} mesesB={mesesBSel} mapa={mapa} supervisores={supervisores} sup={cmpSup} setSup={setCmpSup} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", full: true, render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
@@ -509,7 +509,7 @@ function Titulo({ children }: { children: React.ReactNode }) {
 }
 function Delta({ pct, className = "" }: { pct: number; className?: string }) {
   const pos = pct >= 0;
-  return <span className={`tabular-nums font-bold ${pos ? "text-emerald-400" : "text-rose-400"} ${className}`}>{pos ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</span>;
+  return <span className={`tabular-nums font-bold whitespace-nowrap inline-block ${pos ? "text-emerald-400" : "text-rose-400"} ${className}`}>{pos ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</span>;
 }
 
 /* ─── Seletor de período em grade (3 colunas × 4 linhas; linha = trimestre; ano no topo) ─── */
@@ -936,44 +936,88 @@ function TrendCol({ stats, anos, titulo, cor }: { stats: Stats; anos: boolean; t
   );
 }
 
-/** Coluna de famílias (Família A vs B): ranking + evolução da família principal. */
-function FamiliaRankCol({ produtos, meses, titulo, cor, totalGeral, anos }: { produtos: LinhaProduto[]; meses: MesInfo[]; titulo: string; cor: string; totalGeral: number; anos: boolean }) {
+/** Detalhe da família selecionada em comparação: 1 gráfico A vs B (mês a mês) + variações A vs B. */
+function DetalheFamiliaCmp({ fa, fb, nome, mesesA, mesesB }: { fa?: Familia; fb?: Familia; nome: string; mesesA: MesInfo[]; mesesB: MesInfo[] }) {
   const grown = useGrow();
   const { show, hide } = useTip();
-  const nMeses = meses.length;
-  const familias = useMemo(() => agruparFamilias(produtos, nMeses), [produtos, nMeses]);
-  const top = familias.slice(0, 5);
-  const max = Math.max(1, ...top.map((f) => f.total));
-  const principal = familias[0];
-  const rotMes = meses.map((m) => `${nomeMesAbrev(m.mes)}${anos ? "/" + String(m.ano).slice(-2) : ""}`);
-  const g = principal ? agruparSerie(principal.porMes, rotMes) : { vals: [] as number[], rots: [] as string[] };
-  const temEvol = nMeses >= 2 && !!principal;
+  const [pag, setPag] = useState(0);
+  const totA = fa?.total ?? 0, totB = fb?.total ?? 0;
+  const d = totA > 0 && totB > 0 ? (totB - totA) / totA : null;
+
+  // alinha a produção mensal de A e B pelo mês-calendário (chave ano-mes)
+  const mapA = new Map<string, number>(); mesesA.forEach((m, i) => mapA.set(`${m.ano}-${m.mes}`, fa?.porMes[i] ?? 0));
+  const mapB = new Map<string, number>(); mesesB.forEach((m, i) => mapB.set(`${m.ano}-${m.mes}`, fb?.porMes[i] ?? 0));
+  let comps = Array.from(new Set([...mesesA, ...mesesB].map((m) => `${m.ano}-${m.mes}`)));
+  comps.sort((x, y) => { const [ax, am] = x.split("-").map(Number); const [bx, bm] = y.split("-").map(Number); return ax * 100 + am - (bx * 100 + bm); });
+  const anos = new Set([...mesesA, ...mesesB].map((m) => m.ano)).size > 1;
+  // agrupa se houver muitos meses (≤12 grupos) p/ as barras A/B não espremerem
+  const bk = comps.length <= 12 ? 1 : Math.ceil(comps.length / 12);
+  const rotulos: string[] = [], serieA: number[] = [], serieB: number[] = [];
+  for (let i = 0; i < comps.length; i += bk) {
+    const grupo = comps.slice(i, i + bk);
+    serieA.push(grupo.reduce((s, c) => s + (mapA.get(c) ?? 0), 0));
+    serieB.push(grupo.reduce((s, c) => s + (mapB.get(c) ?? 0), 0));
+    const lbl = (c: string) => { const [ano, mes] = c.split("-").map(Number); return `${nomeMesAbrev(mes)}${anos ? "/" + String(ano).slice(-2) : ""}`; };
+    rotulos.push(bk === 1 ? lbl(grupo[0]) : `${lbl(grupo[0])}–${lbl(grupo[grupo.length - 1])}`);
+  }
+
+  // variações: união por código, A vs B
+  const vm = new Map<string, { cod: string; produto: string; a: number; b: number }>();
+  (fa?.variacoes ?? []).forEach((v) => vm.set(v.cod, { cod: v.cod, produto: v.produto, a: v.total, b: 0 }));
+  (fb?.variacoes ?? []).forEach((v) => { const e = vm.get(v.cod); if (e) e.b = v.total; else vm.set(v.cod, { cod: v.cod, produto: v.produto, a: 0, b: v.total }); });
+  const PER = 4;
+  const allVars = Array.from(vm.values()).sort((x, y) => (y.a + y.b) - (x.a + x.b));
+  const totalPag = Math.ceil(allVars.length / PER);
+  const vars = allVars.slice(pag * PER, pag * PER + PER);
+  const maxVar = Math.max(1, ...allVars.flatMap((v) => [v.a, v.b]));
+
   return (
-    <CmpColuna titulo={titulo} cor={cor}>
-      {/* topo: ranking das famílias (compacto) */}
-      <div className="space-y-2 shrink-0 mb-3">
-        {top.map((f) => (
-          <div key={f.nome} style={{ cursor: "pointer" }}
-            onMouseMove={(e) => show({ titulo: f.nome, linhas: [{ k: "Produção", v: `${formatNumero(f.total)} pç`, cor }, { k: "Do total", v: formatPercent(f.total / Math.max(totalGeral, 1)) }, { k: "Variações", v: String(f.variacoes.length) }] }, e.clientX, e.clientY)}
-            onMouseLeave={hide}>
-            <div className="flex items-baseline justify-between gap-2 mb-1">
-              <span className="text-sm font-bold text-white truncate">{f.nome}</span>
-              <span className="text-sm tabular-nums font-black text-white shrink-0">{formatNumero(f.total)}</span>
-            </div>
-            <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-              <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(f.total / max) * 100}%` : "0%", background: cor }} />
-            </div>
+    <div className="rounded-2xl border p-5 md:p-6 aprez-in-scale flex flex-col h-full min-h-0" style={{ background: "var(--aprez-surface)", borderColor: "#599cff55" }}>
+      <div className="flex items-start justify-between gap-3 mb-2 shrink-0">
+        <div className="min-w-0">
+          <div className="text-xs uppercase tracking-widest text-slate-400">Família</div>
+          <div className="text-xl md:text-2xl font-black text-white leading-tight truncate">{nome}</div>
+        </div>
+        <div className="text-right shrink-0 tabular-nums">
+          <div className="flex items-baseline gap-3 justify-end leading-none">
+            <span className="text-2xl md:text-3xl font-black" style={{ color: "#7ab2ff" }}>{formatNumero(totA)}</span>
+            <span className="text-2xl md:text-3xl font-black" style={{ color: "#34d399" }}>{formatNumero(totB)}</span>
           </div>
-        ))}
+          {d !== null && <div className="text-sm mt-1"><Delta pct={d} /></div>}
+        </div>
       </div>
-      {/* embaixo: evolução da família líder (barras + média móvel + tendência) */}
-      {temEvol && (
-        <>
-          <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-1 shrink-0 truncate">Evolução · {principal.nome}</div>
-          <div className="flex-1 min-h-0"><ComboChart vals={g.vals} rots={g.rots} cor={cor} grown={grown} /></div>
-        </>
-      )}
-    </CmpColuna>
+      <div className="text-[11px] uppercase tracking-widest text-slate-500 mb-1 shrink-0">Produção mês a mês · A vs B{bk > 1 ? ` · agrupado ${bk}m` : ""}</div>
+      <div className="flex-[2] min-h-0"><GroupedBars rotulos={rotulos} serieA={serieA} serieB={serieB} grown={grown} fitH="100%" /></div>
+      <div className="flex items-center justify-between mt-2 mb-1 shrink-0">
+        <span className="text-[11px] uppercase tracking-widest text-slate-500">Variações · A vs B</span>
+        {totalPag > 1 && (
+          <span className="flex items-center gap-1.5">
+            <button onClick={() => setPag((p) => Math.max(0, p - 1))} disabled={pag === 0} className="aprez-ctrl w-6 h-6 text-sm leading-none">‹</button>
+            <span className="text-[11px] text-slate-400 tabular-nums w-10 text-center">{pag + 1}/{totalPag}</span>
+            <button onClick={() => setPag((p) => Math.min(totalPag - 1, p + 1))} disabled={pag === totalPag - 1} className="aprez-ctrl w-6 h-6 text-sm leading-none">›</button>
+          </span>
+        )}
+      </div>
+      <div className="flex-[1] min-h-0 flex flex-col justify-start gap-2.5">
+        {vars.map((v) => {
+          const dv = v.a > 0 && v.b > 0 ? (v.b - v.a) / v.a : null;
+          return (
+            <div key={v.cod} style={{ cursor: "pointer" }}
+              onMouseMove={(e) => show({ titulo: v.produto, linhas: [{ k: "Período A", v: `${formatNumero(v.a)} pç`, cor: "#599cff" }, { k: "Período B", v: `${formatNumero(v.b)} pç`, cor: "#34d399" }, ...(dv !== null ? [{ k: "B vs A", v: `${dv >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(dv))}`, cor: dv >= 0 ? "#34d399" : "#f87171" }] : [])] }, e.clientX, e.clientY)}
+              onMouseLeave={hide}>
+              <div className="flex items-baseline justify-between text-xs mb-1">
+                <span className="text-slate-200 truncate">{v.produto}</span>
+                <span className="flex gap-2 tabular-nums shrink-0 font-bold"><span style={{ color: "#7ab2ff" }}>{formatNumero(v.a)}</span><span style={{ color: "#34d399" }}>{formatNumero(v.b)}</span></span>
+              </div>
+              <div className="space-y-0.5">
+                <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}><div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(v.a / maxVar) * 100}%` : "0%", background: "#599cff" }} /></div>
+                <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}><div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(v.b / maxVar) * 100}%` : "0%", background: "#34d399" }} /></div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -1048,13 +1092,64 @@ function SlideEvolucaoCmp({ stats, anosMultiplos, cmp }: { stats: Stats; anosMul
   );
 }
 
-function SlideFamiliasCmp({ stats, anosMultiplos, cmp }: { stats: Stats; anosMultiplos: boolean; cmp: NonNullable<CmpProp> }) {
+function SlideFamiliasCmp({ stats, cmp, sel, setSel }: { stats: Stats; cmp: NonNullable<CmpProp>; sel: string; setSel: (s: string) => void }) {
+  const grown = useGrow();
+  const { show, hide } = useTip();
+  const nA = stats.porMes.length, nB = cmp.statsB.porMes.length;
+  const famA = useMemo(() => agruparFamilias(stats.produtos, nA), [stats.produtos, nA]);
+  const famB = useMemo(() => agruparFamilias(cmp.statsB.produtos, nB), [cmp.statsB.produtos, nB]);
+  const merged = useMemo(() => {
+    const mb = new Map(famB.map((f) => [f.nome, f] as const));
+    const seen = new Set<string>();
+    const out: { nome: string; a: number; b: number; fa?: Familia; fb?: Familia }[] = [];
+    for (const f of famA) { seen.add(f.nome); out.push({ nome: f.nome, a: f.total, b: mb.get(f.nome)?.total ?? 0, fa: f, fb: mb.get(f.nome) }); }
+    for (const f of famB) if (!seen.has(f.nome)) out.push({ nome: f.nome, a: 0, b: f.total, fb: f });
+    return out.sort((x, y) => (y.a + y.b) - (x.a + x.b));
+  }, [famA, famB]);
+  const maxList = Math.max(1, ...merged.flatMap((x) => [x.a, x.b]));
+  useEffect(() => { if (merged.length && !merged.some((x) => x.nome === sel)) setSel(merged[0].nome); }, [merged, sel, setSel]);
+  const atual = merged.find((x) => x.nome === sel) ?? merged[0];
+
   return (
     <div className="h-full flex flex-col">
-      <p className="text-slate-400 text-sm mb-3 shrink-0">Famílias de produto mais relevantes em cada período — ranking e evolução da família líder.</p>
-      <div className="grid grid-cols-2 gap-5 flex-1 min-h-0">
-        <FamiliaRankCol produtos={stats.produtos} meses={stats.porMes.map((p) => p.info)} titulo={cmp.lblA} cor="#599cff" totalGeral={stats.totalGeral} anos={anosMultiplos} />
-        <FamiliaRankCol produtos={cmp.statsB.produtos} meses={cmp.statsB.porMes.map((p) => p.info)} titulo={cmp.lblB} cor="#34d399" totalGeral={cmp.statsB.totalGeral} anos={cmp.anosMultiplosB} />
+      <div className="flex items-center justify-between gap-4 mb-3 shrink-0">
+        <p className="text-slate-400 text-sm">Clique numa família p/ comparar a produção <strong style={{ color: "#7ab2ff" }}>A</strong> vs <strong style={{ color: "#34d399" }}>B</strong> daquela família.</p>
+        <div className="flex items-center gap-4 text-xs">
+          <span className="flex items-center gap-1.5 text-slate-300"><span className="w-3.5 h-2.5 rounded-sm" style={{ background: "#599cff" }} /> A · {cmp.lblA}</span>
+          <span className="flex items-center gap-1.5 text-slate-300"><span className="w-3.5 h-2.5 rounded-sm" style={{ background: "#34d399" }} /> B · {cmp.lblB}</span>
+        </div>
+      </div>
+      <div className="grid lg:grid-cols-2 gap-6 flex-1 min-h-0">
+        {/* lista compacta de TODAS as famílias, com rolagem local (estilo Top produtos) */}
+        <div className="flex flex-col gap-1.5 min-h-0 overflow-y-auto aprez-scroll pr-1">
+          {merged.map((x) => {
+            const dx = x.a > 0 && x.b > 0 ? (x.b - x.a) / x.a : null;
+            const ativo = x.nome === atual?.nome;
+            return (
+              <button key={x.nome} onClick={() => setSel(x.nome)}
+                onMouseMove={(e) => show({ titulo: x.nome, linhas: [{ k: "Período A", v: `${formatNumero(x.a)} pç`, cor: "#599cff" }, { k: "Período B", v: `${formatNumero(x.b)} pç`, cor: "#34d399" }, ...(dx !== null ? [{ k: "B vs A", v: `${dx >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(dx))}`, cor: dx >= 0 ? "#34d399" : "#f87171" }] : [])] }, e.clientX, e.clientY)}
+                onMouseLeave={hide}
+                className="w-full text-left rounded-lg border px-3 py-1.5 transition-colors shrink-0"
+                style={{ background: ativo ? "rgba(89,156,255,0.12)" : "var(--aprez-surface)", borderColor: ativo ? "#599cff" : "var(--aprez-border)" }}>
+                <div className="flex items-baseline justify-between gap-2 mb-1">
+                  <span className="font-bold text-white truncate text-sm">{x.nome}</span>
+                  <span className="flex items-baseline gap-2.5 shrink-0 tabular-nums text-sm">
+                    <span className="font-black" style={{ color: "#7ab2ff" }}>{formatNumero(x.a)}</span>
+                    <span className="font-black" style={{ color: "#34d399" }}>{formatNumero(x.b)}</span>
+                    {dx !== null && <Delta pct={dx} className="text-xs w-16 text-right" />}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full overflow-hidden flex" style={{ background: "rgba(255,255,255,0.06)" }}>
+                  <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(x.a / maxList) * 100}%` : "0%", background: "#599cff" }} />
+                </div>
+                <div className="h-1.5 rounded-full overflow-hidden flex mt-0.5" style={{ background: "rgba(255,255,255,0.06)" }}>
+                  <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(x.b / maxList) * 100}%` : "0%", background: "#34d399" }} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        {atual && <DetalheFamiliaCmp key={atual.nome} fa={atual.fa} fb={atual.fb} nome={atual.nome} mesesA={stats.porMes.map((p) => p.info)} mesesB={cmp.statsB.porMes.map((p) => p.info)} />}
       </div>
     </div>
   );
@@ -1075,9 +1170,9 @@ function SlideSupervisoresCmp({ stats, anosMultiplos, cmp, nomeSup, corSup }: { 
 function SlideRankingCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: NonNullable<CmpProp>; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
   const grown = useGrow();
   const { show, hide } = useTip();
-  const top = stats.produtos.slice(0, 8);
+  const lista = stats.produtos;
   const bMap = useMemo(() => new Map(cmp.statsB.produtos.map((p) => [p.cod, p.total])), [cmp.statsB]);
-  const max = Math.max(1, ...top.map((p) => Math.max(p.total, bMap.get(p.cod) ?? 0)));
+  const max = Math.max(1, ...lista.map((p) => Math.max(p.total, bMap.get(p.cod) ?? 0)));
   return (
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between gap-4 mb-2 shrink-0">
@@ -1087,12 +1182,12 @@ function SlideRankingCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: N
           <span className="flex items-center gap-1.5 text-slate-300"><span className="w-3.5 h-2.5 rounded-sm" style={{ background: "#34d399" }} /> B · {cmp.lblB}</span>
         </div>
       </div>
-      <div className="flex-1 min-h-0 flex flex-col justify-between gap-2">
-        {top.map((p, i) => {
+      <div className="flex-1 min-h-0 overflow-y-auto aprez-scroll pr-1 flex flex-col gap-2.5">
+        {lista.map((p, i) => {
           const b = bMap.get(p.cod) ?? 0;
           const d = b > 0 && p.total > 0 ? (b - p.total) / p.total : null;
           return (
-            <div key={p.cod} className="aprez-in flex items-center gap-3" style={{ animationDelay: `${0.06 + i * 0.05}s`, cursor: "pointer" }}
+            <div key={p.cod} className="aprez-in flex items-center gap-3 shrink-0" style={{ animationDelay: `${0.06 + Math.min(i, 12) * 0.04}s`, cursor: "pointer" }}
               onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Período A", v: `${formatNumero(p.total)} pç`, cor: "#599cff" }, { k: "Período B", v: `${formatNumero(b)} pç`, cor: "#34d399" }, ...(d !== null ? [{ k: "B vs A", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : []), { k: "Supervisor", v: nomeSup(p.supKey), cor: corSup(p.supKey) }] }, e.clientX, e.clientY)}
               onMouseLeave={hide}>
               <div className={`w-7 text-right text-xl font-black tabular-nums ${i === 0 ? "text-amber-400" : "text-slate-600"}`}>{i + 1}</div>
@@ -1102,7 +1197,7 @@ function SlideRankingCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: N
                   <span className="shrink-0 flex items-baseline gap-3 tabular-nums">
                     <span className="font-black" style={{ color: "#7ab2ff" }}>{formatNumero(p.total)}</span>
                     <span className="font-black" style={{ color: "#34d399" }}>{formatNumero(b)}</span>
-                    {d !== null && <Delta pct={d} className="text-sm w-16 text-right" />}
+                    {d !== null && <Delta pct={d} className="text-sm w-20 text-right" />}
                   </span>
                 </div>
                 <div className="space-y-1">
@@ -1262,13 +1357,13 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
 function SlideRanking({ stats, nomeSup, corSup }: { stats: Stats; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
   const grown = useGrow();
   const { show, hide } = useTip();
-  const top = stats.produtos.slice(0, 10);
-  const maxProd = Math.max(...top.map((p) => p.total), 1);
+  const lista = stats.produtos;
+  const maxProd = Math.max(...lista.map((p) => p.total), 1);
   return (
     <div className="h-full flex flex-col">
-      <div className="flex-1 min-h-0 flex flex-col justify-between gap-2">
-        {top.map((p, i) => (
-          <div key={p.cod} className="aprez-in flex items-center gap-4" style={{ animationDelay: `${0.08 + i * 0.05}s`, cursor: "pointer" }}
+      <div className="flex-1 min-h-0 overflow-y-auto aprez-scroll pr-1 flex flex-col gap-2.5">
+        {lista.map((p, i) => (
+          <div key={p.cod} className="aprez-in flex items-center gap-4 shrink-0" style={{ animationDelay: `${0.08 + Math.min(i, 12) * 0.04}s`, cursor: "pointer" }}
             onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Produção", v: `${formatNumero(p.total)} pç`, cor: corSup(p.supKey) }, { k: "Do total", v: formatPercent(p.total / Math.max(stats.totalGeral, 1)) }, { k: "Supervisor", v: nomeSup(p.supKey), cor: corSup(p.supKey) }] }, e.clientX, e.clientY)}
             onMouseLeave={hide}>
             <div className={`w-9 text-right text-2xl font-black tabular-nums ${i === 0 ? "text-amber-400" : "text-slate-600"}`}>{i + 1}</div>
