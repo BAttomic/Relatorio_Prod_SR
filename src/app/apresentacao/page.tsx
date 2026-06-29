@@ -26,6 +26,19 @@ function TooltipHost({ children }: { children: React.ReactNode }) {
   const [tip, setTip] = useState<{ d: TipData; x: number; y: number } | null>(null);
   const show = useCallback((d: TipData, x: number, y: number) => setTip({ d, x, y }), []);
   const hide = useCallback(() => setTip(null), []);
+  // Some o tooltip ao navegar (clique/teclado) — senão ele "gruda" ao trocar de slide,
+  // já que o elemento com onMouseLeave é desmontado sem disparar o evento.
+  useEffect(() => {
+    const limpar = () => setTip(null);
+    window.addEventListener("click", limpar, true);
+    window.addEventListener("keydown", limpar, true);
+    window.addEventListener("wheel", limpar, true);
+    return () => {
+      window.removeEventListener("click", limpar, true);
+      window.removeEventListener("keydown", limpar, true);
+      window.removeEventListener("wheel", limpar, true);
+    };
+  }, []);
   const left = tip ? Math.min(tip.x + 16, (typeof window !== "undefined" ? window.innerWidth : 1920) - 300) : 0;
   const top = tip ? Math.min(tip.y + 16, (typeof window !== "undefined" ? window.innerHeight : 1080) - 180) : 0;
   return (
@@ -354,9 +367,9 @@ export default function ApresentacaoPage() {
     const kCmp = cmp ? " · A vs B" : "";
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", kicker: "Linha do tempo · análise" + kCmp, titulo: cmp ? "Evolução · A vs B" : "Evolução e tendência", render: () => cmp ? <SlideEvolucaoCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} /> : <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
     if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
-    if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking", titulo: "Top 10 produtos", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
+    if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking" + kCmp, titulo: cmp ? "Top produtos · A vs B" : "Top 10 produtos", render: () => cmp ? <SlideRankingCmp stats={stats} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento" + kCmp, titulo: cmp ? "Famílias · A vs B" : "Análise por família", render: () => cmp ? <SlideFamiliasCmp stats={stats} cmp={cmp} /> : <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
-    if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: "Supervisores · participação e evolução" + kCmp, titulo: cmp ? "Supervisores · A vs B" : "Supervisores", render: () => cmp ? <SlideSupervisoresCmp stats={stats} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
+    if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: "Supervisores · participação e evolução" + kCmp, titulo: cmp ? "Supervisores · A vs B" : "Supervisores", render: () => cmp ? <SlideSupervisoresCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
     if (podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo mesesA={mesesSel} mesesB={mesesBSel} mapa={mapa} supervisores={supervisores} sup={cmpSup} setSup={setCmpSup} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", full: true, render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
     return arr;
@@ -651,6 +664,20 @@ function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel
   const consistencia = Math.max(0, 1 - stats.cv);
   const corCV = stats.cv < 0.2 ? "#34d399" : stats.cv < 0.35 ? "#fbbf24" : "#f87171";
 
+  // Painel de performance (preenche o medidor com mais métricas)
+  const mmUlt = stats.mediaMovel[stats.mediaMovel.length - 1] ?? 0;
+  const metricas: { rotulo: string; valor: string; cor?: string }[] = [
+    { rotulo: "Projeção próx.", valor: formatNumero(stats.forecast), cor: "#34d399" },
+    { rotulo: "Média móvel 3m", valor: formatNumero(mmUlt) },
+    { rotulo: "Tendência", valor: `${slopeMes >= 0 ? "+" : ""}${formatNumero(slopeMes)}/mês`, cor: corCresc(stats.slope) },
+    { rotulo: "Desvio (σ)", valor: formatNumero(Math.round(stats.desvio)) },
+    { rotulo: "Pico mensal", valor: formatNumero(stats.pico) },
+    { rotulo: "Média mensal", valor: formatNumero(stats.mediaMensal) },
+  ];
+  if (stats.momentum !== null) metricas.push({ rotulo: "Momentum 3m", valor: sinalPct(stats.momentum), cor: corCresc(stats.momentum) });
+  if (stats.mom !== null) metricas.push({ rotulo: "Var. mês (MoM)", valor: sinalPct(stats.mom), cor: corCresc(stats.mom) });
+  if (stats.yoy !== null) metricas.push({ rotulo: "Var. ano (YoY)", valor: sinalPct(stats.yoy), cor: corCresc(stats.yoy) });
+
   return (
     <div className="h-full flex flex-col">
       <div className="grid lg:grid-cols-3 gap-5 flex-1 min-h-0">
@@ -662,23 +689,21 @@ function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel
             </div>
           ))}
         </div>
-        <div className="rounded-2xl border p-6 flex flex-col items-center justify-center gap-4 aprez-in-scale min-h-0" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
-          <Gauge frac={consistencia} cor={corCV} />
-          <div className="text-center -mt-1">
-            <div className="text-xl font-black" style={{ color: corCV }}>{rotuloCV(stats.cv)}</div>
-            <div className="text-xs uppercase tracking-widest text-slate-500 mt-0.5">Consistência · CV {formatPercent(stats.cv)}</div>
+        <div className="rounded-2xl border p-5 md:p-6 flex flex-col aprez-in-scale min-h-0" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
+          <div className="flex flex-col items-center gap-2 shrink-0">
+            <Gauge frac={consistencia} cor={corCV} />
+            <div className="text-center -mt-1">
+              <div className="text-xl font-black" style={{ color: corCV }}>{rotuloCV(stats.cv)}</div>
+              <div className="text-xs uppercase tracking-widest text-slate-500 mt-0.5">Consistência · CV {formatPercent(stats.cv)}</div>
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-4 w-full text-center pt-1 border-t" style={{ borderColor: "var(--aprez-border)" }}>
-            <div>
-              <div className="text-xs uppercase tracking-widest text-slate-400 mb-1">Projeção</div>
-              <div className="text-2xl font-black text-emerald-400 tabular-nums">{formatNumero(stats.forecast)}</div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-widest text-slate-400 mb-1">Momentum</div>
-              <div className="text-2xl font-black tabular-nums" style={{ color: stats.momentum !== null ? corCresc(stats.momentum) : "#94a3b8" }}>
-                {stats.momentum !== null ? sinalPct(stats.momentum) : "—"}
+          <div className="flex-1 min-h-0 grid grid-cols-2 gap-x-4 gap-y-2 content-center pt-3 mt-3 border-t" style={{ borderColor: "var(--aprez-border)" }}>
+            {metricas.map((m) => (
+              <div key={m.rotulo} className="flex flex-col">
+                <div className="text-[11px] uppercase tracking-widest text-slate-500">{m.rotulo}</div>
+                <div className="text-xl md:text-2xl font-black tabular-nums leading-tight" style={{ color: m.cor ?? "#fff" }}>{m.valor}</div>
               </div>
-            </div>
+            ))}
           </div>
         </div>
       </div>
@@ -732,7 +757,14 @@ function BarrasEmpilhadas({ rotulos, segmentos, max, grown, height = 220, large 
             const y = PT + cH - ((acc + v) / max) * cH;
             acc += v;
             const topo = si === segmentos.length - 1 || segmentos.slice(si + 1).every((s) => (s.valores[i] || 0) === 0);
-            return <rect key={si} x={cx(i) - barW / 2} y={y} width={barW} height={h} fill={seg.color} rx={topo ? 4 : 0} />;
+            const x = cx(i) - barW / 2;
+            // Só o TOPO do conjunto é arredondado; a base de cada segmento (ex.: verde
+            // sobre azul) fica reta, complementando o segmento de baixo como uma candle.
+            if (topo) {
+              const r = Math.min(4, h, barW / 2);
+              return <path key={si} d={`M${x},${y + h} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + barW - r},${y} Q${x + barW},${y} ${x + barW},${y + r} L${x + barW},${y + h} Z`} fill={seg.color} />;
+            }
+            return <rect key={si} x={x} y={y} width={barW} height={h} fill={seg.color} />;
           });
         })}
       </g>
@@ -805,6 +837,82 @@ function CmpColuna({ titulo, cor, children }: { titulo: string; cor: string; chi
   );
 }
 
+/** Gráfico combinado compacto: barras + média móvel + tendência + projeção, com
+ *  eixo Y dinâmico (sobe a base p/ destacar a diferença entre as barras). */
+function ComboChart({ vals, rots, cor = "#599cff", grown }: { vals: number[]; rots: string[]; cor?: string; grown: boolean }) {
+  const { show, hide } = useTip();
+  const uid = React.useId().replace(/[:]/g, "");
+  const m = vals.length;
+  const fs = serieStats(vals);
+  const media = fs.media;
+  const desvio = m ? Math.sqrt(vals.reduce((s, v) => s + (v - media) ** 2, 0) / m) : 0;
+  const pico = m ? Math.max(...vals) : 0;
+  const maxI = vals.indexOf(pico);
+  const temForecast = m >= 3;
+  const slots = m + (temForecast ? 1 : 0);
+  const W = Math.max(440, slots * 72), H = 300, PL = 56, PR = 16, PT = 30, PB = 34;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const valoresGraf = [...vals, ...fs.mediaMovel, ...(temForecast ? [fs.forecast] : [])];
+  const vMax = Math.max(...valoresGraf, 1), vMin = Math.min(...valoresGraf);
+  const faixa = (vMax - vMin) || vMax || 1;
+  const domMin = Math.max(0, Math.round(vMin - faixa * 0.45)); // base elevada e dinâmica
+  const domMax = vMax + faixa * 0.2;
+  const span = (domMax - domMin) || 1;
+  const eixoAmpliado = domMin > 0;
+  const clampDom = (v: number) => Math.max(domMin, Math.min(domMax, v));
+  const slot = cW / slots, barW = Math.min(slot * 0.5, 48);
+  const cx = (i: number) => PL + i * slot + slot / 2;
+  const cy = (v: number) => PT + cH * (1 - (clampDom(v) - domMin) / span);
+  const barHt = (v: number) => Math.max(0, (PT + cH) - cy(v));
+  const bandaTop = cy(media + desvio), bandaBot = cy(media - desvio);
+  const mmPts = fs.mediaMovel.map((v, i) => `${cx(i)},${cy(v)}`).join(" ");
+  const intercept = media - fs.slope * ((m - 1) / 2);
+  const trendY = (i: number) => cy(intercept + fs.slope * i);
+  const trendPts = Array.from({ length: slots }, (_, i) => `${cx(i)},${trendY(i)}`).join(" ");
+  const len = 4000;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height: "100%", display: "block" }}>
+      <defs>
+        <linearGradient id={`cb${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={cor} /><stop offset="100%" stopColor={cor} stopOpacity={0.55} /></linearGradient>
+        <clipPath id={`cl${uid}`}><rect className="aprez-grow" x={PL - 4} y={grown ? PT : PT + cH} width={cW + 8} height={grown ? cH : 0} /></clipPath>
+      </defs>
+      {[0, 0.25, 0.5, 0.75, 1].map((p) => {
+        const y = PT + cH * (1 - p);
+        return <g key={p}>
+          <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+          <text x={PL - 9} y={y + 4} textAnchor="end" fontSize={12} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(domMin + span * p))}</text>
+        </g>;
+      })}
+      {desvio > 0 && <rect x={PL} y={bandaTop} width={cW} height={Math.max(0, bandaBot - bandaTop)} fill="#fbbf24" opacity={grown ? 0.07 : 0} style={{ transition: "opacity .6s .6s" }} />}
+      <g clipPath={`url(#cl${uid})`}>
+        {vals.map((v, i) => <rect key={i} x={cx(i) - barW / 2} y={cy(v)} width={barW} height={barHt(v)} rx={5} fill={i === maxI ? "#fbbf24" : `url(#cb${uid})`} />)}
+        {temForecast && <rect x={cx(m) - barW / 2} y={cy(fs.forecast)} width={barW} height={barHt(fs.forecast)} rx={5} fill="#34d399" opacity={0.18} stroke="#34d399" strokeWidth={1.5} strokeDasharray="4,3" />}
+      </g>
+      <line x1={PL} y1={cy(media)} x2={W - PR} y2={cy(media)} stroke="#fbbf24" strokeWidth={1.5} strokeDasharray="2,4" opacity={grown ? 0.6 : 0} style={{ transition: "opacity .6s .7s" }} />
+      {m >= 2 && <polyline points={trendPts} fill="none" stroke={fs.slope >= 0 ? "#34d399" : "#f87171"} strokeWidth={2.5} strokeDasharray="8,5" strokeLinecap="round" className="aprez-grow" style={{ strokeDasharray: len, strokeDashoffset: grown ? 0 : len }} />}
+      {m >= 3 && <polyline points={mmPts} fill="none" stroke="#e2e8f0" strokeWidth={3} strokeLinejoin="round" strokeLinecap="round" className="aprez-grow" style={{ strokeDasharray: len, strokeDashoffset: grown ? 0 : len }} />}
+      {temForecast && <g opacity={grown ? 1 : 0} style={{ transition: "opacity .5s 1s" }}>
+        <circle cx={cx(m)} cy={cy(fs.forecast)} r={5} fill="#070b16" stroke="#34d399" strokeWidth={2.5} />
+        <text x={cx(m)} y={cy(fs.forecast) - 11} textAnchor="middle" fontSize={12} fontWeight={700} fill="#34d399">{fmtK(fs.forecast)}</text>
+      </g>}
+      {vals.map((v, i) => {
+        const ant = i > 0 ? vals[i - 1] : null;
+        const d = ant && ant > 0 ? (v - ant) / ant : null;
+        return <g key={i}>
+          {d !== null && <text x={cx(i)} y={PT - 16} textAnchor="middle" fontSize={11} fontWeight={800} fill={d >= 0 ? "#34d399" : "#f87171"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .9s" }}>{d >= 0 ? "▲" : "▼"}{formatPercent(Math.abs(d), 0)}</text>}
+          <text x={cx(i)} y={cy(v) - 8} textAnchor="middle" fontSize={12} fontWeight={700} fill={i === maxI ? "#fbbf24" : "#cbd5e1"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(v)}</text>
+          <text x={cx(i)} y={PT + cH + 22} textAnchor="middle" fontSize={12} fill="#94a3b8" fontWeight={600}>{rots[i]}</text>
+          <rect x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent" style={{ cursor: "pointer" }}
+            onMouseMove={(e) => show({ titulo: rots[i], linhas: [{ k: "Produção", v: `${formatNumero(v)} pç`, cor }, { k: "Média móvel", v: formatNumero(fs.mediaMovel[i]), cor: "#e2e8f0" }, ...(d !== null ? [{ k: "vs anterior", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : [])] }, e.clientX, e.clientY)} onMouseLeave={hide} />
+        </g>;
+      })}
+      {temForecast && <text x={cx(m)} y={PT + cH + 22} textAnchor="middle" fontSize={11} fill="#34d399" fontWeight={700}>proj.</text>}
+      <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="rgba(255,255,255,0.16)" />
+      {eixoAmpliado && <text x={W - PR} y={PT - 16} textAnchor="end" fontSize={10} fill="#64748b" fontStyle="italic">eixo ampliado</text>}
+    </svg>
+  );
+}
+
 /** Coluna de tendência (Evolução A vs B): total + indicadores + barras mensais. */
 function TrendCol({ stats, anos, titulo, cor }: { stats: Stats; anos: boolean; titulo: string; cor: string }) {
   const grown = useGrow();
@@ -812,8 +920,6 @@ function TrendCol({ stats, anos, titulo, cor }: { stats: Stats; anos: boolean; t
   const rotMes = stats.porMes.map((p) => `${nomeMesAbrev(p.info.mes)}${anos ? "/" + String(p.info.ano).slice(-2) : ""}`);
   const fs = serieStats(totais);
   const g = agruparSerie(totais, rotMes);
-  const max = Math.max(1, ...g.vals);
-  const mediaChart = g.vals.length ? Math.round(g.vals.reduce((a, b) => a + b, 0) / g.vals.length) : 0;
   return (
     <CmpColuna titulo={titulo} cor={cor}>
       <div className="flex items-end justify-between gap-2 mb-2 shrink-0">
@@ -828,7 +934,7 @@ function TrendCol({ stats, anos, titulo, cor }: { stats: Stats; anos: boolean; t
         </div>
       </div>
       <div className="flex-1 min-h-0">
-        <BarrasEmpilhadas rotulos={g.rots} segmentos={[{ key: "p", color: cor, valores: g.vals }]} max={max} grown={grown} media={mediaChart} variacao fitH="100%" />
+        <ComboChart vals={g.vals} rots={g.rots} cor={cor} grown={grown} />
       </div>
     </CmpColuna>
   );
@@ -861,39 +967,52 @@ function FamiliaRankCol({ produtos, nMeses, titulo, cor, totalGeral }: { produto
   );
 }
 
-/** Coluna de participação por supervisor (Supervisores A vs B): rosca + barras. */
-function ParticipacaoCol({ stats, titulo, cor, nomeSup, corSup }: { stats: Stats; titulo: string; cor: string; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
+/** Coluna de supervisores (A vs B): rosca + barras de participação + evolução mensal. */
+function ParticipacaoCol({ stats, titulo, cor, nomeSup, corSup, anos }: { stats: Stats; titulo: string; cor: string; nomeSup: (k: string) => string; corSup: (k: string) => string; anos: boolean }) {
   const grown = useGrow();
   const { show, hide } = useTip();
+  const labels = stats.porMes.map((p) => `${nomeMesAbrev(p.info.mes)}${anos ? "/" + String(p.info.ano).slice(-2) : ""}`);
+  const series = stats.chaves.map((k) => ({ label: nomeSup(k), color: corSup(k), valores: stats.porMes.map((pm) => pm.porSup.get(k) ?? 0) }));
+  const temEvol = stats.porMes.length >= 2;
   return (
     <CmpColuna titulo={titulo} cor={cor}>
-      <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-5">
-        <Donut chaves={stats.chaves} totalPorSup={stats.totalPorSup} totalGeral={stats.totalGeral} corSup={corSup} size={150} grown={grown} nomeSup={nomeSup} />
-      <div className="w-full space-y-3">
-        {stats.chaves.map((k) => {
-          const tot = stats.totalPorSup.get(k) ?? 0;
-          const pct = stats.totalGeral > 0 ? tot / stats.totalGeral : 0;
-          return (
-            <div key={k} style={{ cursor: "pointer" }}
-              onMouseMove={(e) => show({ titulo: nomeSup(k), linhas: [{ k: "Produção", v: `${formatNumero(tot)} pç`, cor: corSup(k) }, { k: "Participação", v: formatPercent(pct) }] }, e.clientX, e.clientY)}
-              onMouseLeave={hide}>
-              <div className="flex items-baseline justify-between gap-2 mb-1">
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: corSup(k) }} />
-                  <span className={`text-sm font-bold truncate ${k === SEM ? "text-rose-400" : "text-white"}`}>{nomeSup(k)}</span>
-                </span>
-                <span className="flex items-baseline gap-2 shrink-0">
-                  <span className="text-xs text-slate-400 tabular-nums">{formatPercent(pct)}</span>
-                  <span className="text-sm font-black text-white tabular-nums">{formatNumero(tot)}</span>
-                </span>
+      {/* topo: rosca + barras de participação (compacto) */}
+      <div className="grid grid-cols-[auto_1fr] gap-4 items-center mb-3 shrink-0">
+        <Donut chaves={stats.chaves} totalPorSup={stats.totalPorSup} totalGeral={stats.totalGeral} corSup={corSup} size={104} grown={grown} nomeSup={nomeSup} />
+        <div className="space-y-2 min-w-0">
+          {stats.chaves.map((k) => {
+            const tot = stats.totalPorSup.get(k) ?? 0;
+            const pct = stats.totalGeral > 0 ? tot / stats.totalGeral : 0;
+            return (
+              <div key={k} style={{ cursor: "pointer" }}
+                onMouseMove={(e) => show({ titulo: nomeSup(k), linhas: [{ k: "Produção", v: `${formatNumero(tot)} pç`, cor: corSup(k) }, { k: "Participação", v: formatPercent(pct) }] }, e.clientX, e.clientY)}
+                onMouseLeave={hide}>
+                <div className="flex items-baseline justify-between gap-2 mb-1">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: corSup(k) }} />
+                    <span className={`text-sm font-bold truncate ${k === SEM ? "text-rose-400" : "text-white"}`}>{nomeSup(k)}</span>
+                  </span>
+                  <span className="flex items-baseline gap-2 shrink-0">
+                    <span className="text-xs text-slate-400 tabular-nums">{formatPercent(pct)}</span>
+                    <span className="text-sm font-black text-white tabular-nums">{formatNumero(tot)}</span>
+                  </span>
+                </div>
+                <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+                  <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${pct * 100}%` : "0%", background: corSup(k) }} />
+                </div>
               </div>
-              <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-                <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${pct * 100}%` : "0%", background: corSup(k) }} />
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
+      {/* embaixo: evolução mensal por supervisor */}
+      <div className="flex items-center gap-2 mb-1 shrink-0">
+        <span className="text-[11px] uppercase tracking-widest text-slate-500">Produção mês a mês</span>
+      </div>
+      <div className="flex-1 min-h-0">
+        {temEvol
+          ? <MultiLinha series={series} labels={labels} variacao fitH="100%" />
+          : <div className="h-full flex items-center justify-center text-slate-500 text-sm">Período de 1 mês — sem progressão.</div>}
       </div>
     </CmpColuna>
   );
@@ -901,9 +1020,16 @@ function ParticipacaoCol({ stats, titulo, cor, nomeSup, corSup }: { stats: Stats
 
 /* ─── Slides de comparação (A vs B) — usados quando há Período B ─── */
 function SlideEvolucaoCmp({ stats, anosMultiplos, cmp }: { stats: Stats; anosMultiplos: boolean; cmp: NonNullable<CmpProp> }) {
+  const deltaBA = stats.totalGeral > 0 ? (cmp.statsB.totalGeral - stats.totalGeral) / stats.totalGeral : 0;
   return (
     <div className="h-full flex flex-col">
-      <p className="text-slate-400 text-sm mb-3 shrink-0">Produção de cada período lado a lado — barras mensais, média móvel, tendência, desvio e projeção. Passe o mouse nas barras p/ detalhes.</p>
+      <div className="flex items-center justify-between gap-4 mb-3 shrink-0">
+        <p className="text-slate-400 text-sm">Cada período lado a lado — barras com média móvel, tendência, projeção e <strong className="text-slate-200">eixo dinâmico</strong> p/ destacar a diferença. ▲▼ = variação mês a mês.</p>
+        <div className="flex items-center gap-2 shrink-0 rounded-xl border px-4 py-2" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
+          <span className="text-xs uppercase tracking-widest text-slate-500">B vs A</span>
+          <span className="text-2xl md:text-3xl"><Delta pct={deltaBA} /></span>
+        </div>
+      </div>
       <div className="grid grid-cols-2 gap-5 flex-1 min-h-0">
         <TrendCol stats={stats} anos={anosMultiplos} titulo={cmp.lblA} cor="#599cff" />
         <TrendCol stats={cmp.statsB} anos={cmp.anosMultiplosB} titulo={cmp.lblB} cor="#34d399" />
@@ -924,13 +1050,63 @@ function SlideFamiliasCmp({ stats, cmp }: { stats: Stats; cmp: NonNullable<CmpPr
   );
 }
 
-function SlideSupervisoresCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: NonNullable<CmpProp>; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
+function SlideSupervisoresCmp({ stats, anosMultiplos, cmp, nomeSup, corSup }: { stats: Stats; anosMultiplos: boolean; cmp: NonNullable<CmpProp>; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
   return (
     <div className="h-full flex flex-col">
       <p className="text-slate-400 text-sm mb-3 shrink-0">Participação de cada supervisor por período — compare quanto cada um representou em A e B.</p>
       <div className="grid grid-cols-2 gap-5 flex-1 min-h-0">
-        <ParticipacaoCol stats={stats} titulo={cmp.lblA} cor="#599cff" nomeSup={nomeSup} corSup={corSup} />
-        <ParticipacaoCol stats={cmp.statsB} titulo={cmp.lblB} cor="#34d399" nomeSup={nomeSup} corSup={corSup} />
+        <ParticipacaoCol stats={stats} titulo={cmp.lblA} cor="#599cff" nomeSup={nomeSup} corSup={corSup} anos={anosMultiplos} />
+        <ParticipacaoCol stats={cmp.statsB} titulo={cmp.lblB} cor="#34d399" nomeSup={nomeSup} corSup={corSup} anos={cmp.anosMultiplosB} />
+      </div>
+    </div>
+  );
+}
+
+function SlideRankingCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: NonNullable<CmpProp>; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
+  const grown = useGrow();
+  const { show, hide } = useTip();
+  const top = stats.produtos.slice(0, 8);
+  const bMap = useMemo(() => new Map(cmp.statsB.produtos.map((p) => [p.cod, p.total])), [cmp.statsB]);
+  const max = Math.max(1, ...top.map((p) => Math.max(p.total, bMap.get(p.cod) ?? 0)));
+  return (
+    <div className="h-full flex flex-col">
+      <div className="flex items-center justify-between gap-4 mb-2 shrink-0">
+        <p className="text-slate-400 text-sm">Top produtos do Período A, comparados ao Período B (Δ = B vs A).</p>
+        <div className="flex items-center gap-4 text-xs">
+          <span className="flex items-center gap-1.5 text-slate-300"><span className="w-3.5 h-2.5 rounded-sm" style={{ background: "#599cff" }} /> A · {cmp.lblA}</span>
+          <span className="flex items-center gap-1.5 text-slate-300"><span className="w-3.5 h-2.5 rounded-sm" style={{ background: "#34d399" }} /> B · {cmp.lblB}</span>
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 flex flex-col justify-between gap-2">
+        {top.map((p, i) => {
+          const b = bMap.get(p.cod) ?? 0;
+          const d = b > 0 && p.total > 0 ? (b - p.total) / p.total : null;
+          return (
+            <div key={p.cod} className="aprez-in flex items-center gap-3" style={{ animationDelay: `${0.06 + i * 0.05}s`, cursor: "pointer" }}
+              onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Período A", v: `${formatNumero(p.total)} pç`, cor: "#599cff" }, { k: "Período B", v: `${formatNumero(b)} pç`, cor: "#34d399" }, ...(d !== null ? [{ k: "B vs A", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : []), { k: "Supervisor", v: nomeSup(p.supKey), cor: corSup(p.supKey) }] }, e.clientX, e.clientY)}
+              onMouseLeave={hide}>
+              <div className={`w-7 text-right text-xl font-black tabular-nums ${i === 0 ? "text-amber-400" : "text-slate-600"}`}>{i + 1}</div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-baseline justify-between gap-3 mb-1">
+                  <span className="font-bold text-white truncate">{p.produto}</span>
+                  <span className="shrink-0 flex items-baseline gap-3 tabular-nums">
+                    <span className="font-black" style={{ color: "#7ab2ff" }}>{formatNumero(p.total)}</span>
+                    <span className="font-black" style={{ color: "#34d399" }}>{formatNumero(b)}</span>
+                    {d !== null && <Delta pct={d} className="text-sm w-16 text-right" />}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+                    <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(p.total / max) * 100}%` : "0%", background: "#599cff" }} />
+                  </div>
+                  <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+                    <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(b / max) * 100}%` : "0%", background: "#34d399" }} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
