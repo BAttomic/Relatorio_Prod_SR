@@ -276,46 +276,54 @@ export default function ApresentacaoPage() {
     return arr;
   }, [relatorios]);
 
-  // Escopo geral do deck (capa/kpis/evolução/ranking/supervisores).
-  const [escopo, setEscopo] = useState<"3" | "6" | "12" | "ano" | "todos">("todos");
+  // ── Período A (escopo do relatório inteiro) + Período B opcional (comparativo) ──
+  const [pUnidade, setPUnidade] = useState<Unidade | "tudo">("tudo");
+  const [pAKey, setPAKey] = useState<string>("");
+  const [compararOn, setCompararOn] = useState<boolean>(false);
+  const [pBKey, setPBKey] = useState<string>("");
+  const [cmpSup, setCmpSup] = useState<string>("todos");
+  const [familiaSel, setFamiliaSel] = useState<string>("");
+
+  const periodosCover = useMemo(() => pUnidade === "tudo" ? [] : buildPeriodos(mesesDisponiveis, pUnidade), [mesesDisponiveis, pUnidade]);
+
+  // mantém A/B válidos quando muda a unidade (B = mais recente, A = anterior)
+  useEffect(() => {
+    if (pUnidade === "tudo") return;
+    const keys = periodosCover.map((p) => p.key);
+    if (keys.length === 0) return;
+    setPAKey((cur) => keys.includes(cur) ? cur : keys[keys.length - 1]);
+    setPBKey((cur) => keys.includes(cur) ? cur : keys[Math.max(0, keys.length - 2)]);
+  }, [periodosCover, pUnidade]);
+
   const mesesSel = useMemo<MesInfo[]>(() => {
     if (mesesDisponiveis.length === 0) return [];
-    if (escopo === "todos") return mesesDisponiveis;
-    if (escopo === "ano") {
-      const ult = mesesDisponiveis[mesesDisponiveis.length - 1].ano;
-      return mesesDisponiveis.filter((m) => m.ano === ult);
-    }
-    return mesesDisponiveis.slice(-parseInt(escopo));
-  }, [mesesDisponiveis, escopo]);
+    if (pUnidade === "tudo") return mesesDisponiveis;
+    const pa = periodosCover.find((p) => p.key === pAKey);
+    return pa ? pa.meses : mesesDisponiveis;
+  }, [mesesDisponiveis, pUnidade, pAKey, periodosCover]);
 
   const stats = useMemo(() => computeStats(mesesSel, mapa), [mesesSel, mapa]);
   const anosMultiplos = useMemo(() => new Set(mesesSel.map((m) => m.ano)).size > 1, [mesesSel]);
 
   const nomeSup = useCallback((k: string) => k === SEM ? "Sem supervisor" : supervisores.find((s) => s.id === k)?.nome ?? "—", [supervisores]);
   const corSup = useCallback((k: string) => k === SEM ? "#f87171" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8", [supervisores]);
-
-  // ── estados das comparações ──
-  const [cmpUnidade, setCmpUnidade] = useState<Unidade>("semestre");
-  const [cmpSup, setCmpSup] = useState<string>("todos");
-  const [cmpA, setCmpA] = useState<string>("");
-  const [cmpB, setCmpB] = useState<string>("");
-  const [familiaSel, setFamiliaSel] = useState<string>("");
+  const podeComparar = pUnidade !== "tudo" && periodosCover.length >= 2;
 
   // ── deck ── (kicker/titulo ficam no header FIXO; full = slide sem header padrão)
   type SlideDef = { id: string; kicker?: string; titulo?: string; full?: boolean; render: () => React.ReactNode };
   const slides = useMemo<SlideDef[]>(() => {
     const arr: SlideDef[] = [];
-    arr.push({ id: "capa", full: true, render: () => <SlideCapa stats={stats} mesesSel={mesesSel} escopo={escopo} setEscopo={setEscopo} totalMeses={mesesDisponiveis.length} /> });
+    arr.push({ id: "capa", full: true, render: () => <SlideCapa stats={stats} mesesSel={mesesSel} meses={mesesDisponiveis} unidade={pUnidade} setUnidade={setPUnidade} aKey={pAKey} setAKey={setPAKey} comparar={compararOn} setComparar={setCompararOn} bKey={pBKey} setBKey={setPBKey} podeComparar={podeComparar} /> });
     arr.push({ id: "kpis", kicker: "Visão geral · indicadores", titulo: "Indicadores de desempenho", render: () => <SlideKPIs stats={stats} /> });
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", kicker: "Linha do tempo · análise", titulo: "Evolução e tendência", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
     if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking", titulo: "Top 10 produtos", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento", titulo: "Análise por família", render: () => <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: "Supervisores · participação e evolução", titulo: "Supervisores", render: () => <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
-    if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", kicker: "Comparativo", titulo: "Período vs período", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={cmpUnidade} setUnidade={setCmpUnidade} sup={cmpSup} setSup={setCmpSup} a={cmpA} b={cmpB} setA={setCmpA} setB={setCmpB} nomeSup={nomeSup} corSup={corSup} /> });
+    if (compararOn && podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={pUnidade as Unidade} sup={cmpSup} setSup={setCmpSup} a={pAKey} b={pBKey} setA={setPAKey} setB={setPBKey} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", full: true, render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
     return arr;
-  }, [stats, mesesSel, mesesDisponiveis, escopo, anosMultiplos, nomeSup, corSup, mapa, supervisores, cmpUnidade, cmpSup, cmpA, cmpB, familiaSel]);
+  }, [stats, mesesSel, mesesDisponiveis, anosMultiplos, nomeSup, corSup, mapa, supervisores, pUnidade, pAKey, pBKey, compararOn, podeComparar, cmpSup, familiaSel]);
 
   const [idx, setIdx] = useState(0);
   const total = slides.length;
@@ -394,10 +402,10 @@ export default function ApresentacaoPage() {
         </div>
       )}
 
-      {/* corpo do slide (clique avança; setas navegam) */}
-      <main className={`relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 flex flex-col ${slide?.full ? "justify-center" : "pt-2"}`}
+      {/* corpo do slide (clique avança; setas navegam). my-auto centraliza no espaço livre */}
+      <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 flex flex-col justify-center"
         onClick={(e) => { if (e.target === e.currentTarget) prox(); }}>
-        <div key={clampedIdx} className="w-full max-w-[1500px] mx-auto">
+        <div key={clampedIdx} className="w-full max-w-[1600px] mx-auto my-auto">
           {slide?.render()}
         </div>
       </main>
@@ -437,21 +445,26 @@ function Delta({ pct, className = "" }: { pct: number; className?: string }) {
   return <span className={`tabular-nums font-bold ${pos ? "text-emerald-400" : "text-rose-400"} ${className}`}>{pos ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</span>;
 }
 
-/* ─── Slide: Capa ─── */
-function SlideCapa({ stats, mesesSel, escopo, setEscopo, totalMeses }: {
-  stats: Stats; mesesSel: MesInfo[]; escopo: string; setEscopo: (e: any) => void; totalMeses: number;
+/* ─── Slide: Capa (define Período A = relatório; Período B opcional = comparativo) ─── */
+function SlideCapa({ stats, mesesSel, meses, unidade, setUnidade, aKey, setAKey, comparar, setComparar, bKey, setBKey, podeComparar }: {
+  stats: Stats; mesesSel: MesInfo[]; meses: MesInfo[];
+  unidade: Unidade | "tudo"; setUnidade: (u: Unidade | "tudo") => void;
+  aKey: string; setAKey: (k: string) => void; comparar: boolean; setComparar: (b: boolean) => void;
+  bKey: string; setBKey: (k: string) => void; podeComparar: boolean;
 }) {
-  const opts: { id: string; label: string }[] = [
-    { id: "3", label: "3 meses" }, { id: "6", label: "6 meses" }, { id: "12", label: "12 meses" },
-    { id: "ano", label: "Este ano" }, { id: "todos", label: "Tudo" },
-  ];
+  const periodos = useMemo(() => unidade === "tudo" ? [] : buildPeriodos(meses, unidade), [meses, unidade]);
+  const UNIDADES: [Unidade | "tudo", string][] = [["tudo", "Todo o histórico"], ["ano", "Ano"], ["semestre", "Semestre"], ["trimestre", "Trimestre"], ["bimestre", "Bimestre"], ["mes", "Mês"]];
+  const selCls = "bg-transparent border rounded-lg px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer";
+  const labelB = periodos.find((p) => p.key === bKey)?.label ?? "—";
+
   return (
     <div className="text-center md:text-left">
-      <Kicker>São Romão · Apresentação executiva</Kicker>
-      <h1 className="text-5xl md:text-7xl lg:text-8xl font-black tracking-tighter text-white leading-[0.95] aprez-in" style={{ animationDelay: "0.05s" }}>
+      <div className="text-xs md:text-sm font-bold uppercase tracking-[0.3em] text-[color:var(--aprez-accent)] mb-4 aprez-in">São Romão · Apresentação executiva</div>
+      <h1 className="text-5xl md:text-7xl lg:text-[5.5rem] font-black tracking-tighter text-white leading-[0.95] aprez-in" style={{ animationDelay: "0.05s" }}>
         {periodoTexto(mesesSel)}
       </h1>
-      <div className="mt-8 md:mt-12 flex flex-col md:flex-row md:items-end gap-8 md:gap-16 aprez-in" style={{ animationDelay: "0.18s" }}>
+
+      <div className="mt-10 md:mt-14 flex flex-col md:flex-row md:items-end gap-8 md:gap-20 aprez-in" style={{ animationDelay: "0.18s" }}>
         <div>
           <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Produção total</div>
           <div className="text-6xl md:text-8xl font-black text-white tabular-nums leading-none">{formatNumero(stats.totalGeral)}</div>
@@ -463,14 +476,40 @@ function SlideCapa({ stats, mesesSel, escopo, setEscopo, totalMeses }: {
             <div className="text-4xl md:text-5xl"><Delta pct={stats.variacaoPeriodo} /></div>
           </div>
         )}
+        {comparar && podeComparar && (
+          <div className="md:pb-3">
+            <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Comparando com</div>
+            <div className="text-2xl md:text-3xl font-black text-emerald-400">{labelB}</div>
+          </div>
+        )}
       </div>
 
-      <div className="mt-10 md:mt-14 flex flex-wrap items-center gap-2 justify-center md:justify-start aprez-in" style={{ animationDelay: "0.3s" }}>
-        <span className="text-xs uppercase tracking-widest text-slate-500 mr-1">Período em foco:</span>
-        {opts.map((o) => (
-          <button key={o.id} className="aprez-chip" data-on={escopo === o.id} onClick={() => setEscopo(o.id)}>{o.label}</button>
-        ))}
-        <span className="text-xs text-slate-500 ml-1">· {mesesSel.length}/{totalMeses} meses</span>
+      {/* definição do período do relatório */}
+      <div className="mt-12 md:mt-16 flex flex-col gap-4 aprez-in items-center md:items-start" style={{ animationDelay: "0.3s" }}>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs uppercase tracking-widest text-slate-500">Período do relatório (A)</span>
+          <select value={unidade} onChange={(e) => setUnidade(e.target.value as Unidade | "tudo")} className={selCls} style={{ borderColor: "var(--aprez-accent)" }}>
+            {UNIDADES.map(([u, lbl]) => <option key={u} value={u} style={{ background: "#0f1629" }}>{lbl}</option>)}
+          </select>
+          {unidade !== "tudo" && (
+            <select value={aKey} onChange={(e) => setAKey(e.target.value)} className={selCls} style={{ borderColor: "var(--aprez-accent)" }}>
+              {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629" }}>{p.label}</option>)}
+            </select>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={() => setComparar(!comparar)} disabled={!podeComparar}
+            className="aprez-chip flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed" data-on={comparar && podeComparar}>
+            <span className="text-base leading-none">{comparar && podeComparar ? "☑" : "☐"}</span> Comparar com Período B
+          </button>
+          {comparar && podeComparar && (
+            <select value={bKey} onChange={(e) => setBKey(e.target.value)} className={selCls} style={{ borderColor: "#34d399" }}>
+              {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629" }}>{p.label}</option>)}
+            </select>
+          )}
+          {!podeComparar && <span className="text-xs text-slate-500">escolha Ano/Semestre/Trimestre/… para habilitar o comparativo</span>}
+        </div>
       </div>
     </div>
   );
@@ -497,8 +536,8 @@ function MetricCard({ rotulo, valor, sub, delta, valorCor, spark, destaque, idx 
   spark?: React.ReactNode; destaque?: boolean; idx: number;
 }) {
   return (
-    <div className="aprez-in rounded-2xl p-5 md:p-6 border flex flex-col justify-between"
-      style={{ animationDelay: `${0.08 + idx * 0.05}s`, minHeight: 158, background: destaque ? "linear-gradient(135deg,#1f59e0,#3377f6)" : "var(--aprez-surface)", borderColor: destaque ? "transparent" : "var(--aprez-border)" }}>
+    <div className="aprez-in rounded-2xl p-6 md:p-7 border flex flex-col justify-between"
+      style={{ animationDelay: `${0.08 + idx * 0.05}s`, minHeight: 188, background: destaque ? "linear-gradient(135deg,#1f59e0,#3377f6)" : "var(--aprez-surface)", borderColor: destaque ? "transparent" : "var(--aprez-border)" }}>
       <div className="flex items-start justify-between gap-2">
         <div className={`text-xs uppercase tracking-widest ${destaque ? "text-blue-100" : "text-slate-400"}`}>{rotulo}</div>
         {delta !== undefined && delta !== null && <Delta pct={delta} className="text-sm shrink-0" />}
@@ -537,7 +576,7 @@ function SlideKPIs({ stats }: { stats: Stats }) {
 
   return (
     <div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{cards}</div>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-5">{cards}</div>
     </div>
   );
 }
@@ -1055,22 +1094,14 @@ function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = 
 }
 
 /* ─── Slide: Comparar períodos (semestre / ano / mês, filtrável por supervisor) ─── */
-function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, setSup, a, b, setA, setB, nomeSup, corSup }: {
+function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, sup, setSup, a, b, setA, setB, nomeSup, corSup }: {
   meses: MesInfo[]; mapa: Record<string, string>; supervisores: Supervisor[];
-  unidade: Unidade; setUnidade: (u: Unidade) => void; sup: string; setSup: (s: string) => void;
+  unidade: Unidade; sup: string; setSup: (s: string) => void;
   a: string; b: string; setA: (c: string) => void; setB: (c: string) => void;
   nomeSup: (k: string) => string; corSup: (k: string) => string;
 }) {
   const grown = useGrow();
   const periodos = useMemo(() => buildPeriodos(meses, unidade), [meses, unidade]);
-
-  // garante A/B válidos para a unidade atual (B = mais recente, A = anterior)
-  useEffect(() => {
-    const keys = periodos.map((p) => p.key);
-    if (keys.length === 0) return;
-    if (!keys.includes(b)) setB(keys[keys.length - 1]);
-    if (!keys.includes(a)) setA(keys[Math.max(0, keys.length - 2)]);
-  }, [periodos, a, b, setA, setB]);
 
   const pA = periodos.find((p) => p.key === a);
   const pB = periodos.find((p) => p.key === b);
@@ -1125,30 +1156,18 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, 
     </div>
   );
 
-  const UNIDADES: [Unidade, string][] = [["mes", "Mês"], ["bimestre", "Bimestre"], ["trimestre", "Trimestre"], ["semestre", "Semestre"], ["ano", "Ano"]];
-
   return (
     <div>
-      {/* controles: granularidade (dropdown) + supervisor */}
+      {/* controles: filtro de supervisor (granularidade e A/B vêm da capa) */}
       <div className="flex flex-wrap items-center gap-3 mb-5">
-        <div className="flex items-center gap-2">
-          <span className="text-xs uppercase tracking-widest text-slate-500">Agrupar por</span>
-          <select value={unidade} onChange={(e) => setUnidade(e.target.value as Unidade)}
-            className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
-            style={{ borderColor: "var(--aprez-border)" }}>
-            {UNIDADES.map(([u, lbl]) => <option key={u} value={u} style={{ background: "#0f1629" }}>{lbl}</option>)}
-          </select>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs uppercase tracking-widest text-slate-500">Supervisor</span>
-          <select value={sup} onChange={(e) => setSup(e.target.value)}
-            className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
-            style={{ borderColor: "var(--aprez-border)" }}>
-            <option value="todos" style={{ background: "#0f1629" }}>Todos os supervisores</option>
-            {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
-          </select>
-        </div>
-        <span className="text-xs text-slate-500">{supLabel}</span>
+        <span className="text-xs uppercase tracking-widest text-slate-500">Filtrar supervisor</span>
+        <select value={sup} onChange={(e) => setSup(e.target.value)}
+          className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
+          style={{ borderColor: "var(--aprez-border)" }}>
+          <option value="todos" style={{ background: "#0f1629" }}>Todos os supervisores</option>
+          {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
+        </select>
+        <span className="text-xs text-slate-500">{supLabel} · agrupado por {unidade}</span>
       </div>
 
       {/* cabeçalho: A / Δ / B */}
