@@ -1704,8 +1704,7 @@ function SlideFamilias({ stats, mesesSel, anosMultiplos, sel, setSel }: {
     if (familias.length > 0 && !familias.some((f) => f.nome === sel)) setSel(familias[0].nome);
   }, [familias, sel, setSel]);
 
-  const top = familias.slice(0, 8);
-  const maxFam = Math.max(1, ...top.map((f) => f.total));
+  const maxFam = Math.max(1, ...familias.map((f) => f.total));
   const atual = familias.find((f) => f.nome === sel) ?? familias[0];
   const rotulos = mesesSel.map((m) => `${nomeMesAbrev(m.mes)}${anosMultiplos ? "/" + String(m.ano).slice(-2) : ""}`);
 
@@ -1716,24 +1715,24 @@ function SlideFamilias({ stats, mesesSel, anosMultiplos, sel, setSel }: {
       </p>
 
       <div className="grid lg:grid-cols-2 gap-6 flex-1 min-h-0">
-        {/* ranking de famílias (clicável) */}
-        <div className="flex flex-col justify-between gap-2 min-h-0">
-          {top.map((f, i) => {
+        {/* ranking de TODAS as famílias (clicável, com rolagem local) */}
+        <div className="flex flex-col gap-1.5 min-h-0 overflow-y-auto aprez-scroll pr-1">
+          {familias.map((f, i) => {
             const ativo = f.nome === atual?.nome;
             return (
               <button key={f.nome} onClick={() => setSel(f.nome)}
                 onMouseMove={(e) => show({ titulo: f.nome, linhas: [{ k: "Produção", v: `${formatNumero(f.total)} pç`, cor: "#599cff" }, { k: "Do total", v: formatPercent(f.total / Math.max(stats.totalGeral, 1)) }, { k: "Variações", v: String(f.variacoes.length) }] }, e.clientX, e.clientY)}
                 onMouseLeave={hide}
-                className="aprez-in w-full text-left rounded-xl border px-4 py-3 transition-colors"
-                style={{ animationDelay: `${0.06 + i * 0.05}s`, background: ativo ? "rgba(89,156,255,0.12)" : "var(--aprez-surface)", borderColor: ativo ? "#599cff" : "var(--aprez-border)" }}>
-                <div className="flex items-baseline justify-between gap-3 mb-1.5">
-                  <span className="font-bold text-white truncate">{f.nome}</span>
+                className="aprez-in w-full text-left rounded-lg border px-3 py-1.5 transition-colors shrink-0"
+                style={{ animationDelay: `${0.06 + Math.min(i, 12) * 0.04}s`, background: ativo ? "rgba(89,156,255,0.12)" : "var(--aprez-surface)", borderColor: ativo ? "#599cff" : "var(--aprez-border)" }}>
+                <div className="flex items-baseline justify-between gap-3 mb-1">
+                  <span className="font-bold text-white truncate text-sm">{f.nome}</span>
                   <span className="shrink-0 flex items-baseline gap-2">
                     <span className="text-xs text-slate-500">{f.variacoes.length} var.</span>
-                    <span className="tabular-nums font-black text-white">{formatNumero(f.total)}</span>
+                    <span className="tabular-nums font-black text-white text-sm">{formatNumero(f.total)}</span>
                   </span>
                 </div>
-                <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+                <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
                   <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(f.total / maxFam) * 100}%` : "0%", background: ativo ? "linear-gradient(90deg,#599cff,#1f59e0)" : "rgba(148,163,184,0.5)" }} />
                 </div>
               </button>
@@ -1794,15 +1793,16 @@ function DetalheFamilia({ familia, rotulos, mostrarChart, totalGeral }: {
         <div className="mt-3 mb-3 flex-[2] min-h-0 flex flex-col">
           <div className="flex items-center justify-between gap-3 mb-1 flex-wrap shrink-0">
             <span className="text-xs uppercase tracking-widest text-slate-500">Evolução da família{bk > 1 ? ` · agrupado ${bk}m` : " · variação entre meses"}</span>
-            <span className="flex items-center gap-3 text-xs">
-              <span className="text-slate-400">Méd. móvel 3m <strong className="text-white tabular-nums">{formatNumero(mmUlt)}</strong></span>
-              <span className="text-slate-400">Tend. <strong className="tabular-nums" style={{ color: corCresc(fs.slope) }}>{fs.slope >= 0 ? "+" : ""}{formatNumero(Math.round(fs.slope))}/mês</strong></span>
-              <span className="text-slate-400">Desvio <strong className="text-white tabular-nums">σ {formatNumero(Math.round(desvioFam))}</strong></span>
-              <span className="text-slate-400">Projeção <strong className="tabular-nums text-emerald-400">{formatNumero(fs.forecast)}</strong></span>
+            <span className="flex items-center gap-x-4 gap-y-1 text-xs text-slate-400 flex-wrap">
+              <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-2.5 rounded-sm" style={{ background: "#599cff" }} /> Produção</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t-[3px] border-slate-200" /> Méd. móvel</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: corCresc(fs.slope) }} /> Tendência</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block w-2.5 h-2.5 rounded-full border-2 border-emerald-400" /> Projeção</span>
+              <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-2.5 rounded-sm bg-amber-400/20 border border-amber-400/40" /> Média ± σ</span>
             </span>
           </div>
           <div className="flex-1 min-h-0">
-            <BarrasEmpilhadas rotulos={chartRot} segmentos={[{ key: familia.nome, color: "#599cff", valores: chartVals }]} max={maxMesFam} grown={grown} media={chartMedia} variacao fitH="100%" />
+            <ComboChart vals={chartVals} rots={chartRot} cor="#599cff" grown={grown} />
           </div>
         </div>
       )}
