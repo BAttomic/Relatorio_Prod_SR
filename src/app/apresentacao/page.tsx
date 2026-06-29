@@ -524,7 +524,9 @@ function SeletorGrid({ titulo, cor, sel, setSel, meses }: {
   const idxAno = anos.indexOf(ano);
   const mesesTri = (tri: number) => [tri * 3 - 2, tri * 3 - 1, tri * 3].map(compDe2).filter((c) => dispo.has(c));
   const toggleMes = (mes: number) => { const c = compDe2(mes); if (!dispo.has(c)) return; const n = new Set(sel); n.has(c) ? n.delete(c) : n.add(c); setSel(n); };
-  const toggleTri = (tri: number) => { const ms = mesesTri(tri); if (!ms.length) return; const n = new Set(sel); const todos = ms.every((c) => n.has(c)); ms.forEach((c) => todos ? n.delete(c) : n.add(c)); setSel(n); };
+  // Clicar no trimestre seleciona SÓ aquele trimestre do ano exibido (limpa o resto);
+  // clicar de novo quando já é exatamente esse trimestre, limpa a seleção.
+  const toggleTri = (tri: number) => { const ms = mesesTri(tri); if (!ms.length) return; const jaExato = sel.size === ms.length && ms.every((c) => sel.has(c)); setSel(jaExato ? new Set() : new Set(ms)); };
 
   return (
     <div className="rounded-2xl border p-4" style={{ background: "var(--aprez-surface)", borderColor: cor + "66" }}>
