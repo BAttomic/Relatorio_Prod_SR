@@ -7,7 +7,7 @@
 // + auto-play opcional. Botões na tela e atalhos de teclado.
 // ============================================================================
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/Store";
 import { formatNumero, formatPercent } from "@/lib/format";
@@ -15,6 +15,41 @@ import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia"
 import type { RelatorioImportado, Supervisor } from "@/lib/types";
 
 const SEM = "__sem__";
+
+// ─── Tooltip estilizado compartilhado (hover de pontos/barras) ───
+interface TipLinha { k?: string; v: string; cor?: string }
+interface TipData { titulo: string; linhas: TipLinha[] }
+const TooltipCtx = createContext<{ show: (d: TipData, x: number, y: number) => void; hide: () => void }>({ show: () => {}, hide: () => {} });
+function useTip() { return useContext(TooltipCtx); }
+
+function TooltipHost({ children }: { children: React.ReactNode }) {
+  const [tip, setTip] = useState<{ d: TipData; x: number; y: number } | null>(null);
+  const show = useCallback((d: TipData, x: number, y: number) => setTip({ d, x, y }), []);
+  const hide = useCallback(() => setTip(null), []);
+  const left = tip ? Math.min(tip.x + 16, (typeof window !== "undefined" ? window.innerWidth : 1920) - 300) : 0;
+  const top = tip ? Math.min(tip.y + 16, (typeof window !== "undefined" ? window.innerHeight : 1080) - 180) : 0;
+  return (
+    <TooltipCtx.Provider value={{ show, hide }}>
+      {children}
+      {tip && (
+        <div className="fixed z-[80] pointer-events-none rounded-xl px-3.5 py-2.5 shadow-2xl aprez-in-fade"
+          style={{ left, top, maxWidth: 300, background: "#0b1326", border: "1px solid rgba(255,255,255,0.16)", boxShadow: "0 10px 40px rgba(0,0,0,0.5)" }}>
+          <div className="text-sm font-bold text-white mb-1.5 whitespace-nowrap">{tip.d.titulo}</div>
+          <div className="space-y-1">
+            {tip.d.linhas.map((l, i) => (
+              <div key={i} className="flex items-center justify-between gap-5 text-sm whitespace-nowrap">
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  {l.cor && <span className="w-2.5 h-2.5 rounded-sm" style={{ background: l.cor }} />}{l.k}
+                </span>
+                <span className="font-bold tabular-nums" style={{ color: l.cor ?? "#fff" }}>{l.v}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </TooltipCtx.Provider>
+  );
+}
 
 type Unidade = "mes" | "bimestre" | "trimestre" | "semestre" | "ano";
 interface Periodo { key: string; label: string; curto: string; meses: MesInfo[]; }
@@ -276,54 +311,52 @@ export default function ApresentacaoPage() {
     return arr;
   }, [relatorios]);
 
-  // ── Período A (escopo do relatório inteiro) + Período B opcional (comparativo) ──
-  const [pUnidade, setPUnidade] = useState<Unidade | "tudo">("tudo");
-  const [pAKey, setPAKey] = useState<string>("");
+  // ── Período A (escopo do relatório) + Período B opcional (comparativo) ──
+  // Seleção por conjunto de meses (comp "MM/AAAA"), via grade na capa.
+  const [mesesA, setMesesA] = useState<Set<string>>(new Set());
   const [compararOn, setCompararOn] = useState<boolean>(false);
-  const [pBKey, setPBKey] = useState<string>("");
+  const [mesesB, setMesesB] = useState<Set<string>>(new Set());
   const [cmpSup, setCmpSup] = useState<string>("todos");
   const [familiaSel, setFamiliaSel] = useState<string>("");
 
-  const periodosCover = useMemo(() => pUnidade === "tudo" ? [] : buildPeriodos(mesesDisponiveis, pUnidade), [mesesDisponiveis, pUnidade]);
-
-  // mantém A/B válidos quando muda a unidade (B = mais recente, A = anterior)
+  // inicializa A = todo o histórico; B = penúltimo trimestre disponível
+  const initRef = useRef(false);
   useEffect(() => {
-    if (pUnidade === "tudo") return;
-    const keys = periodosCover.map((p) => p.key);
-    if (keys.length === 0) return;
-    setPAKey((cur) => keys.includes(cur) ? cur : keys[keys.length - 1]);
-    setPBKey((cur) => keys.includes(cur) ? cur : keys[Math.max(0, keys.length - 2)]);
-  }, [periodosCover, pUnidade]);
+    if (initRef.current || mesesDisponiveis.length === 0) return;
+    initRef.current = true;
+    setMesesA(new Set(mesesDisponiveis.map((m) => m.comp)));
+    setMesesB(new Set(mesesDisponiveis.slice(0, Math.min(3, mesesDisponiveis.length)).map((m) => m.comp)));
+  }, [mesesDisponiveis]);
 
   const mesesSel = useMemo<MesInfo[]>(() => {
     if (mesesDisponiveis.length === 0) return [];
-    if (pUnidade === "tudo") return mesesDisponiveis;
-    const pa = periodosCover.find((p) => p.key === pAKey);
-    return pa ? pa.meses : mesesDisponiveis;
-  }, [mesesDisponiveis, pUnidade, pAKey, periodosCover]);
+    const sel = mesesDisponiveis.filter((m) => mesesA.has(m.comp));
+    return sel.length > 0 ? sel : mesesDisponiveis;
+  }, [mesesDisponiveis, mesesA]);
+  const mesesBSel = useMemo<MesInfo[]>(() => mesesDisponiveis.filter((m) => mesesB.has(m.comp)), [mesesDisponiveis, mesesB]);
 
   const stats = useMemo(() => computeStats(mesesSel, mapa), [mesesSel, mapa]);
   const anosMultiplos = useMemo(() => new Set(mesesSel.map((m) => m.ano)).size > 1, [mesesSel]);
 
   const nomeSup = useCallback((k: string) => k === SEM ? "Sem supervisor" : supervisores.find((s) => s.id === k)?.nome ?? "—", [supervisores]);
   const corSup = useCallback((k: string) => k === SEM ? "#f87171" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8", [supervisores]);
-  const podeComparar = pUnidade !== "tudo" && periodosCover.length >= 2;
+  const podeComparar = compararOn && mesesSel.length > 0 && mesesBSel.length > 0;
 
   // ── deck ── (kicker/titulo ficam no header FIXO; full = slide sem header padrão)
   type SlideDef = { id: string; kicker?: string; titulo?: string; full?: boolean; render: () => React.ReactNode };
   const slides = useMemo<SlideDef[]>(() => {
     const arr: SlideDef[] = [];
-    arr.push({ id: "capa", full: true, render: () => <SlideCapa stats={stats} mesesSel={mesesSel} meses={mesesDisponiveis} unidade={pUnidade} setUnidade={setPUnidade} aKey={pAKey} setAKey={setPAKey} comparar={compararOn} setComparar={setCompararOn} bKey={pBKey} setBKey={setPBKey} podeComparar={podeComparar} /> });
+    arr.push({ id: "capa", full: true, render: () => <SlideCapa stats={stats} mesesSel={mesesSel} mesesBSel={mesesBSel} meses={mesesDisponiveis} mesesA={mesesA} setMesesA={setMesesA} comparar={compararOn} setComparar={setCompararOn} mesesB={mesesB} setMesesB={setMesesB} /> });
     arr.push({ id: "kpis", kicker: "Visão geral · indicadores", titulo: "Indicadores de desempenho", render: () => <SlideKPIs stats={stats} /> });
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", kicker: "Linha do tempo · análise", titulo: "Evolução e tendência", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
     if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking", titulo: "Top 10 produtos", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento", titulo: "Análise por família", render: () => <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: "Supervisores · participação e evolução", titulo: "Supervisores", render: () => <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
-    if (compararOn && podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={pUnidade as Unidade} sup={cmpSup} setSup={setCmpSup} a={pAKey} b={pBKey} setA={setPAKey} setB={setPBKey} nomeSup={nomeSup} corSup={corSup} /> });
+    if (podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo mesesA={mesesSel} mesesB={mesesBSel} mapa={mapa} supervisores={supervisores} sup={cmpSup} setSup={setCmpSup} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", full: true, render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
     return arr;
-  }, [stats, mesesSel, mesesDisponiveis, anosMultiplos, nomeSup, corSup, mapa, supervisores, pUnidade, pAKey, pBKey, compararOn, podeComparar, cmpSup, familiaSel]);
+  }, [stats, mesesSel, mesesBSel, mesesDisponiveis, anosMultiplos, nomeSup, corSup, mapa, supervisores, mesesA, mesesB, compararOn, podeComparar, cmpSup, familiaSel]);
 
   const [idx, setIdx] = useState(0);
   const total = slides.length;
@@ -335,6 +368,18 @@ export default function ApresentacaoPage() {
   const ant = useCallback(() => setIdx((i) => (i > 0 ? i - 1 : 0)), []);
 
   const sair = useCallback(() => { router.push("/relatorios"); }, [router]);
+
+  // Responsivo: escala a fonte-raiz pelo viewport (tudo usa rem → deck inteiro vira relativo).
+  useEffect(() => {
+    const prev = document.documentElement.style.fontSize;
+    const aplicar = () => {
+      const f = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+      document.documentElement.style.fontSize = `${Math.max(10, Math.min(19, 18 * f))}px`;
+    };
+    aplicar();
+    window.addEventListener("resize", aplicar);
+    return () => { window.removeEventListener("resize", aplicar); document.documentElement.style.fontSize = prev; };
+  }, []);
 
   // atalhos de teclado (tela cheia fica por conta do F11 do Windows)
   useEffect(() => {
@@ -371,6 +416,7 @@ export default function ApresentacaoPage() {
   }
 
   return (
+    <TooltipHost>
     <div className="aprez-root fixed inset-0 z-[60] flex flex-col select-none" style={{ background: "var(--aprez-bg)", color: "#f8fafc" }}>
       {/* brilho de fundo */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -402,10 +448,13 @@ export default function ApresentacaoPage() {
         </div>
       )}
 
-      {/* corpo do slide (clique avança; setas navegam). my-auto centraliza no espaço livre */}
-      <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 flex flex-col justify-center"
+      {/* corpo do slide (clique avança; setas navegam).
+          Ancorado no topo e preenchendo a altura: o conteúdo NÃO é centralizado
+          verticalmente (evita o layout "pular" entre slides) e cada slide cresce
+          para ocupar o espaço livre (flex-1) — assim não sobra buraco nem corta. */}
+      <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 pb-3 flex flex-col"
         onClick={(e) => { if (e.target === e.currentTarget) prox(); }}>
-        <div key={clampedIdx} className="w-full max-w-[1600px] mx-auto my-auto">
+        <div key={clampedIdx} className={`w-full max-w-[1600px] mx-auto flex-1 min-h-0 flex flex-col ${slide?.full ? "justify-center" : ""}`}>
           {slide?.render()}
         </div>
       </main>
@@ -421,6 +470,7 @@ export default function ApresentacaoPage() {
         </div>
       </footer>
     </div>
+    </TooltipHost>
   );
 }
 
@@ -445,71 +495,112 @@ function Delta({ pct, className = "" }: { pct: number; className?: string }) {
   return <span className={`tabular-nums font-bold ${pos ? "text-emerald-400" : "text-rose-400"} ${className}`}>{pos ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</span>;
 }
 
-/* ─── Slide: Capa (define Período A = relatório; Período B opcional = comparativo) ─── */
-function SlideCapa({ stats, mesesSel, meses, unidade, setUnidade, aKey, setAKey, comparar, setComparar, bKey, setBKey, podeComparar }: {
-  stats: Stats; mesesSel: MesInfo[]; meses: MesInfo[];
-  unidade: Unidade | "tudo"; setUnidade: (u: Unidade | "tudo") => void;
-  aKey: string; setAKey: (k: string) => void; comparar: boolean; setComparar: (b: boolean) => void;
-  bKey: string; setBKey: (k: string) => void; podeComparar: boolean;
+/* ─── Seletor de período em grade (3 colunas × 4 linhas; linha = trimestre; ano no topo) ─── */
+function SeletorGrid({ titulo, cor, sel, setSel, meses }: {
+  titulo: string; cor: string; sel: Set<string>; setSel: (s: Set<string>) => void; meses: MesInfo[];
 }) {
-  const periodos = useMemo(() => unidade === "tudo" ? [] : buildPeriodos(meses, unidade), [meses, unidade]);
-  const UNIDADES: [Unidade | "tudo", string][] = [["tudo", "Todo o histórico"], ["ano", "Ano"], ["semestre", "Semestre"], ["trimestre", "Trimestre"], ["bimestre", "Bimestre"], ["mes", "Mês"]];
-  const selCls = "bg-transparent border rounded-lg px-3 py-2 text-sm font-bold text-white outline-none cursor-pointer";
-  const labelB = periodos.find((p) => p.key === bKey)?.label ?? "—";
+  const anos = useMemo(() => Array.from(new Set(meses.map((m) => m.ano))).sort((a, b) => a - b), [meses]);
+  const dispo = useMemo(() => new Set(meses.map((m) => m.comp)), [meses]);
+  const [ano, setAno] = useState<number>(anos[anos.length - 1] ?? 2026);
+  useEffect(() => { if (anos.length && !anos.includes(ano)) setAno(anos[anos.length - 1]); }, [anos, ano]);
+  const compDe2 = (mes: number) => `${String(mes).padStart(2, "0")}/${ano}`;
+  const idxAno = anos.indexOf(ano);
+  const mesesTri = (tri: number) => [tri * 3 - 2, tri * 3 - 1, tri * 3].map(compDe2).filter((c) => dispo.has(c));
+  const toggleMes = (mes: number) => { const c = compDe2(mes); if (!dispo.has(c)) return; const n = new Set(sel); n.has(c) ? n.delete(c) : n.add(c); setSel(n); };
+  const toggleTri = (tri: number) => { const ms = mesesTri(tri); if (!ms.length) return; const n = new Set(sel); const todos = ms.every((c) => n.has(c)); ms.forEach((c) => todos ? n.delete(c) : n.add(c)); setSel(n); };
 
   return (
-    <div className="text-center md:text-left">
-      <div className="text-xs md:text-sm font-bold uppercase tracking-[0.3em] text-[color:var(--aprez-accent)] mb-4 aprez-in">São Romão · Apresentação executiva</div>
-      <h1 className="text-5xl md:text-7xl lg:text-[5.5rem] font-black tracking-tighter text-white leading-[0.95] aprez-in" style={{ animationDelay: "0.05s" }}>
-        {periodoTexto(mesesSel)}
-      </h1>
-
-      <div className="mt-10 md:mt-14 flex flex-col md:flex-row md:items-end gap-8 md:gap-20 aprez-in" style={{ animationDelay: "0.18s" }}>
-        <div>
-          <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Produção total</div>
-          <div className="text-6xl md:text-8xl font-black text-white tabular-nums leading-none">{formatNumero(stats.totalGeral)}</div>
-          <div className="text-slate-400 mt-2">peças no período</div>
+    <div className="rounded-2xl border p-4" style={{ background: "var(--aprez-surface)", borderColor: cor + "66" }}>
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs uppercase tracking-widest font-bold" style={{ color: cor }}>{titulo}</span>
+        <div className="flex items-center gap-1.5">
+          <button onClick={() => setAno(anos[Math.max(0, idxAno - 1)])} disabled={idxAno <= 0} className="aprez-ctrl w-7 h-7 text-base leading-none">‹</button>
+          <span className="text-lg font-black text-white tabular-nums w-14 text-center">{ano}</span>
+          <button onClick={() => setAno(anos[Math.min(anos.length - 1, idxAno + 1)])} disabled={idxAno >= anos.length - 1} className="aprez-ctrl w-7 h-7 text-base leading-none">›</button>
         </div>
-        {mesesSel.length >= 2 && (
-          <div className="md:pb-3">
-            <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Variação no período</div>
-            <div className="text-4xl md:text-5xl"><Delta pct={stats.variacaoPeriodo} /></div>
+      </div>
+      <div className="space-y-1.5">
+        {[1, 2, 3, 4].map((tri) => {
+          const ms = mesesTri(tri);
+          const triAtivo = ms.length > 0 && ms.every((c) => sel.has(c));
+          return (
+            <div key={tri} className="flex items-center gap-1.5">
+              <button onClick={() => toggleTri(tri)} disabled={ms.length === 0} title={`${tri}º trimestre (selecionar linha)`}
+                className="shrink-0 w-9 h-9 rounded-lg text-xs font-bold transition-colors disabled:opacity-25"
+                style={triAtivo ? { background: cor, color: "#06121f" } : { background: "rgba(255,255,255,0.05)", color: "#94a3b8", border: "1px solid rgba(255,255,255,0.1)" }}>
+                T{tri}
+              </button>
+              <div className="grid grid-cols-3 gap-1.5 flex-1">
+                {[tri * 3 - 2, tri * 3 - 1, tri * 3].map((mes) => {
+                  const c = compDe2(mes), has = dispo.has(c), on = sel.has(c);
+                  return (
+                    <button key={mes} onClick={() => toggleMes(mes)} disabled={!has}
+                      className="h-9 rounded-lg text-sm font-bold transition-colors"
+                      style={!has ? { background: "rgba(255,255,255,0.02)", color: "#3a4151", cursor: "not-allowed" }
+                        : on ? { background: cor, color: "#06121f" }
+                          : { background: "rgba(255,255,255,0.05)", color: "#cbd5e1", border: "1px solid rgba(255,255,255,0.1)" }}>
+                      {nomeMesAbrev(mes)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex items-center justify-between mt-3 text-xs">
+        <span className="text-slate-500 tabular-nums">{sel.size} {sel.size === 1 ? "mês" : "meses"}</span>
+        <span className="flex gap-1.5">
+          <button onClick={() => setSel(new Set(meses.map((m) => m.comp)))} className="aprez-chip !py-1 !px-2.5 !text-xs">Tudo</button>
+          <button onClick={() => setSel(new Set())} className="aprez-chip !py-1 !px-2.5 !text-xs">Limpar</button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ─── Slide: Capa (define Período A = relatório; Período B opcional = comparativo) ─── */
+function SlideCapa({ stats, mesesSel, mesesBSel, meses, mesesA, setMesesA, comparar, setComparar, mesesB, setMesesB }: {
+  stats: Stats; mesesSel: MesInfo[]; mesesBSel: MesInfo[]; meses: MesInfo[];
+  mesesA: Set<string>; setMesesA: (s: Set<string>) => void; comparar: boolean; setComparar: (b: boolean) => void;
+  mesesB: Set<string>; setMesesB: (s: Set<string>) => void;
+}) {
+  return (
+    <div className="grid lg:grid-cols-[1.1fr_minmax(360px,420px)] gap-10 lg:gap-16 items-center">
+      {/* manchete */}
+      <div className="text-center lg:text-left">
+        <div className="text-xs md:text-sm font-bold uppercase tracking-[0.3em] text-[color:var(--aprez-accent)] mb-4 aprez-in">São Romão · Apresentação executiva</div>
+        <h1 className="text-4xl md:text-6xl lg:text-7xl font-black tracking-tighter text-white leading-[0.95] aprez-in" style={{ animationDelay: "0.05s" }}>
+          {periodoTexto(mesesSel)}
+        </h1>
+        <div className="mt-8 md:mt-12 flex flex-col sm:flex-row sm:items-end gap-6 sm:gap-14 aprez-in justify-center lg:justify-start" style={{ animationDelay: "0.18s" }}>
+          <div>
+            <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Produção total</div>
+            <div className="text-5xl md:text-7xl font-black text-white tabular-nums leading-none">{formatNumero(stats.totalGeral)}</div>
+            <div className="text-slate-400 mt-2">peças no período</div>
           </div>
-        )}
-        {comparar && podeComparar && (
-          <div className="md:pb-3">
-            <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Comparando com</div>
-            <div className="text-2xl md:text-3xl font-black text-emerald-400">{labelB}</div>
+          {mesesSel.length >= 2 && (
+            <div className="sm:pb-2">
+              <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Variação</div>
+              <div className="text-3xl md:text-4xl"><Delta pct={stats.variacaoPeriodo} /></div>
+            </div>
+          )}
+        </div>
+        {comparar && mesesBSel.length > 0 && (
+          <div className="mt-6 text-slate-400 aprez-in-fade">
+            Comparando <strong className="text-white">{periodoTexto(mesesSel)}</strong> com <strong className="text-emerald-400">{periodoTexto(mesesBSel)}</strong>
           </div>
         )}
       </div>
 
-      {/* definição do período do relatório */}
-      <div className="mt-12 md:mt-16 flex flex-col gap-4 aprez-in items-center md:items-start" style={{ animationDelay: "0.3s" }}>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs uppercase tracking-widest text-slate-500">Período do relatório (A)</span>
-          <select value={unidade} onChange={(e) => setUnidade(e.target.value as Unidade | "tudo")} className={selCls} style={{ borderColor: "var(--aprez-accent)" }}>
-            {UNIDADES.map(([u, lbl]) => <option key={u} value={u} style={{ background: "#0f1629" }}>{lbl}</option>)}
-          </select>
-          {unidade !== "tudo" && (
-            <select value={aKey} onChange={(e) => setAKey(e.target.value)} className={selCls} style={{ borderColor: "var(--aprez-accent)" }}>
-              {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629" }}>{p.label}</option>)}
-            </select>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button onClick={() => setComparar(!comparar)} disabled={!podeComparar}
-            className="aprez-chip flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed" data-on={comparar && podeComparar}>
-            <span className="text-base leading-none">{comparar && podeComparar ? "☑" : "☐"}</span> Comparar com Período B
-          </button>
-          {comparar && podeComparar && (
-            <select value={bKey} onChange={(e) => setBKey(e.target.value)} className={selCls} style={{ borderColor: "#34d399" }}>
-              {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629" }}>{p.label}</option>)}
-            </select>
-          )}
-          {!podeComparar && <span className="text-xs text-slate-500">escolha Ano/Semestre/Trimestre/… para habilitar o comparativo</span>}
-        </div>
+      {/* seletores em grade */}
+      <div className="space-y-3 w-full aprez-in" style={{ animationDelay: "0.28s" }}>
+        <SeletorGrid titulo="Período A · relatório" cor="#599cff" sel={mesesA} setSel={setMesesA} meses={meses} />
+        <button onClick={() => setComparar(!comparar)}
+          className="aprez-chip w-full flex items-center justify-center gap-2 !py-2.5" data-on={comparar}>
+          <span className="text-base leading-none">{comparar ? "☑" : "☐"}</span> Comparar com um Período B
+        </button>
+        {comparar && <SeletorGrid titulo="Período B · comparar" cor="#34d399" sel={mesesB} setSel={setMesesB} meses={meses} />}
       </div>
     </div>
   );
@@ -536,17 +627,17 @@ function MetricCard({ rotulo, valor, sub, delta, valorCor, spark, destaque, idx 
   spark?: React.ReactNode; destaque?: boolean; idx: number;
 }) {
   return (
-    <div className="aprez-in rounded-2xl p-6 md:p-7 border flex flex-col justify-between"
-      style={{ animationDelay: `${0.08 + idx * 0.05}s`, minHeight: 188, background: destaque ? "linear-gradient(135deg,#1f59e0,#3377f6)" : "var(--aprez-surface)", borderColor: destaque ? "transparent" : "var(--aprez-border)" }}>
-      <div className="flex items-start justify-between gap-2">
+    <div className="aprez-in rounded-2xl p-5 md:p-7 border flex flex-col h-full"
+      style={{ animationDelay: `${0.08 + idx * 0.05}s`, minHeight: "8.5rem", background: destaque ? "linear-gradient(135deg,#1f59e0,#3377f6)" : "var(--aprez-surface)", borderColor: destaque ? "transparent" : "var(--aprez-border)" }}>
+      <div className="flex items-start justify-between gap-2 shrink-0">
         <div className={`text-xs uppercase tracking-widest ${destaque ? "text-blue-100" : "text-slate-400"}`}>{rotulo}</div>
         {delta !== undefined && delta !== null && <Delta pct={delta} className="text-sm shrink-0" />}
       </div>
-      <div className="mt-2">
+      <div className="flex-1 min-h-0 flex flex-col justify-center">
         <div className="text-3xl md:text-5xl font-black tabular-nums leading-none" style={{ color: valorCor ?? "#fff" }}>{valor}</div>
         {sub && <div className={`mt-1.5 text-sm ${destaque ? "text-blue-100" : "text-slate-500"}`}>{sub}</div>}
       </div>
-      {spark && <div className="mt-3 -mb-1">{spark}</div>}
+      {spark && <div className="shrink-0 mt-2 -mb-1">{spark}</div>}
     </div>
   );
 }
@@ -575,8 +666,8 @@ function SlideKPIs({ stats }: { stats: Stats }) {
   cards.push(<MetricCard key="par" idx={i++} rotulo="Concentração (Pareto)" valor={String(stats.paretoCount)} sub={`produto${stats.paretoCount !== 1 ? "s" : ""} = 80% do total`} />);
 
   return (
-    <div>
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-5">{cards}</div>
+    <div className="h-full flex flex-col">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5 flex-1 min-h-0 auto-rows-fr">{cards}</div>
     </div>
   );
 }
@@ -618,17 +709,17 @@ function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel
   const corCV = stats.cv < 0.2 ? "#34d399" : stats.cv < 0.35 ? "#fbbf24" : "#f87171";
 
   return (
-    <div>
-      <div className="grid lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 grid sm:grid-cols-2 gap-3">
+    <div className="h-full flex flex-col">
+      <div className="grid lg:grid-cols-3 gap-5 flex-1 min-h-0">
+        <div className="lg:col-span-2 grid sm:grid-cols-2 gap-3 auto-rows-fr min-h-0">
           {ins.map((x, i) => (
-            <div key={i} className="aprez-in rounded-xl border-l-4 pr-4 pl-4 py-3.5 text-[15px] leading-relaxed text-slate-300"
+            <div key={i} className="aprez-in rounded-xl border-l-4 pr-4 pl-4 py-3.5 text-[15px] leading-relaxed text-slate-300 flex items-center"
               style={{ animationDelay: `${0.08 + i * 0.06}s`, borderColor: INS_COR[x.cor], background: "var(--aprez-surface)" }}>
-              {x.texto}
+              <span>{x.texto}</span>
             </div>
           ))}
         </div>
-        <div className="rounded-2xl border p-6 flex flex-col items-center justify-center gap-4 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
+        <div className="rounded-2xl border p-6 flex flex-col items-center justify-center gap-4 aprez-in-scale min-h-0" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
           <Gauge frac={consistencia} cor={corCV} />
           <div className="text-center -mt-1">
             <div className="text-xl font-black" style={{ color: corCV }}>{rotuloCV(stats.cv)}</div>
@@ -656,10 +747,11 @@ function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel
 function BarrasEmpilhadas({ rotulos, segmentos, max, grown, height = 220, large = false, media, fitH, variacao, rotuloSeg }: {
   rotulos: string[];
   segmentos: { key: string; color: string; valores: number[] }[];
-  max: number; grown: boolean; height?: number; large?: boolean; media?: number; fitH?: number;
+  max: number; grown: boolean; height?: number; large?: boolean; media?: number; fitH?: number | string;
   variacao?: boolean; rotuloSeg?: (key: string) => string;
 }) {
   const uid = React.useId().replace(/[:]/g, "");
+  const { show, hide } = useTip();
   const n = Math.max(rotulos.length, 1);
   const W = Math.max(large ? 680 : 300, n * (large ? 100 : 82));
   const H = height, PL = large ? 72 : 46, PR = 16, PT = variacao ? 44 : 30, PB = 34;
@@ -668,11 +760,11 @@ function BarrasEmpilhadas({ rotulos, segmentos, max, grown, height = 220, large 
   const cx = (i: number) => PL + i * slot + slot / 2;
   const yTop = (v: number) => PT + cH * (1 - v / max);
   const totais = rotulos.map((_, i) => segmentos.reduce((s, seg) => s + (seg.valores[i] || 0), 0));
-  const tip = (i: number) => {
-    const l = [`${rotulos[i]} — total ${formatNumero(totais[i])} pç`];
-    if (segmentos.length > 1) for (const seg of segmentos) { const v = seg.valores[i] || 0; if (v > 0) l.push(`${rotuloSeg ? rotuloSeg(seg.key) : seg.key}: ${formatNumero(v)}`); }
-    if (i > 0 && totais[i - 1] > 0) l.push(`${totais[i] - totais[i - 1] >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs((totais[i] - totais[i - 1]) / totais[i - 1]))} vs anterior`);
-    return l.join("\n");
+  const tip = (i: number): TipData => {
+    const linhas: TipLinha[] = [{ k: "Total", v: `${formatNumero(totais[i])} pç` }];
+    if (segmentos.length > 1) for (const seg of segmentos) { const v = seg.valores[i] || 0; if (v > 0) linhas.push({ k: rotuloSeg ? rotuloSeg(seg.key) : seg.key, v: formatNumero(v), cor: seg.color }); }
+    if (i > 0 && totais[i - 1] > 0) { const d = (totais[i] - totais[i - 1]) / totais[i - 1]; linhas.push({ k: "vs anterior", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }); }
+    return { titulo: rotulos[i], linhas };
   };
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio={fitH ? "xMidYMid meet" : undefined} style={fitH ? { width: "100%", height: fitH, display: "block" } : { width: "100%", height: "auto", display: "block" }}>
@@ -714,11 +806,10 @@ function BarrasEmpilhadas({ rotulos, segmentos, max, grown, height = 220, large 
         <text key={i} x={cx(i)} y={yTop(t) - 9} textAnchor="middle" fontSize={large ? 16 : 13} fontWeight={700} fill="#e2e8f0" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(t)}</text>
       ) : null)}
       {rotulos.map((l, i) => <text key={i} x={cx(i)} y={PT + cH + 23} textAnchor="middle" fontSize={large ? 15 : 13} fill="#94a3b8" fontWeight={600}>{l}</text>)}
-      {/* camada de hover: tooltip detalhado por período */}
+      {/* camada de hover: tooltip estilizado por período */}
       {rotulos.map((_, i) => (
-        <rect key={`hit${i}`} x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent">
-          <title>{tip(i)}</title>
-        </rect>
+        <rect key={`hit${i}`} x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent" style={{ cursor: "pointer" }}
+          onMouseMove={(e) => show(tip(i), e.clientX, e.clientY)} onMouseLeave={hide} />
       ))}
     </svg>
   );
@@ -744,14 +835,18 @@ function LegendaSup({ chaves, nomeSup, corSup, totalPorSup }: {
 /* ─── Slide: Evolução (gráfico combinado profissional + agrupamento por período) ─── */
 function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: boolean }) {
   const grown = useGrow();
+  const { show, hide } = useTip();
   const uid = React.useId().replace(/[:]/g, "");
   const nMeses = stats.porMes.length;
 
   // agrupamento de barras: 1M / 2M / 3M / 6M (precisa de ≥2 grupos p/ liberar a opção)
   const opcoes = [1, 2, 3, 6].filter((k) => k === 1 || nMeses >= k * 2);
-  const [bucket, setBucket] = useState(1);
-  const bk = opcoes.includes(bucket) ? bucket : 1;
-  const proxBucket = () => setBucket(opcoes[(opcoes.indexOf(bk) + 1) % opcoes.length]);
+  // auto: menor agrupamento que mantém as barras legíveis (≤ ~16)
+  const bucketAuto = useMemo(() => { for (const k of opcoes) if (Math.ceil(nMeses / k) <= 16) return k; return opcoes[opcoes.length - 1]; }, [nMeses, opcoes.join()]);
+  const [bucketManual, setBucketManual] = useState<number | null>(null);
+  const bk = bucketManual && opcoes.includes(bucketManual) ? bucketManual : bucketAuto;
+  const auto = !(bucketManual && opcoes.includes(bucketManual));
+  const proxBucket = () => setBucketManual(opcoes[(opcoes.indexOf(bk) + 1) % opcoes.length]);
   const yy = (mi: MesInfo) => (anosMultiplos ? "/" + String(mi.ano).slice(-2) : "");
 
   // monta os baldes consecutivos
@@ -800,19 +895,19 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
   const lineLen = 5000;
 
   return (
-    <div>
-      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+    <div className="h-full flex flex-col">
+      <div className="flex items-center justify-between gap-3 mb-3 flex-wrap shrink-0">
         <p className="text-slate-400 text-sm">Produção {unidadeNome} com média móvel, tendência, projeção e banda de controle (média ± desvio). Passe o mouse nas barras p/ detalhes.</p>
         {opcoes.length > 1 && (
           <button onClick={proxBucket} title="Agrupar barras por período (clique para alternar)"
             className="aprez-ctrl h-9 px-4 gap-2 !rounded-full text-sm font-bold" style={{ color: "#fff", borderColor: "var(--aprez-accent)" }}>
-            <span style={{ color: "var(--aprez-accent)" }}>⤢</span> Agrupar: {bk}M
+            <span style={{ color: "var(--aprez-accent)" }}>⤢</span> Agrupar: {bk}M{auto ? " (auto)" : ""}
           </button>
         )}
       </div>
 
-      <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.1s" }}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale flex-1 min-h-0 flex flex-col" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.1s" }}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height: "100%", flex: 1, minHeight: 0, display: "block" }}>
           <defs>
             <linearGradient id={`bg${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#599cff" /><stop offset="100%" stopColor="#1f59e0" /></linearGradient>
             <clipPath id={`clip${uid}`}><rect className="aprez-grow" x={PL - 4} y={grown ? PT : PT + cH} width={cW + 8} height={grown ? cH : 0} /></clipPath>
@@ -852,9 +947,8 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
               {d !== null && <text x={cx(i)} y={PT - 24} textAnchor="middle" fontSize={12} fontWeight={800} fill={d >= 0 ? "#34d399" : "#f87171"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .9s" }}>{d >= 0 ? "▲" : "▼"}{formatPercent(Math.abs(d), 0)}</text>}
               <text x={cx(i)} y={cy(v) - 10} textAnchor="middle" fontSize={13} fontWeight={700} fill={i === maxI ? "#fbbf24" : "#94a3b8"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(v)}</text>
               <text x={cx(i)} y={PT + cH + 26} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{rotulos[i]}</text>
-              <rect x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent">
-                <title>{`${rotulos[i]}\nProdução: ${formatNumero(v)} pç${d !== null ? `\n${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))} vs anterior` : ""}\nMédia móvel: ${formatNumero(fs.mediaMovel[i])}`}</title>
-              </rect>
+              <rect x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent" style={{ cursor: "pointer" }}
+                onMouseMove={(e) => show({ titulo: rotulos[i], linhas: [{ k: "Produção", v: `${formatNumero(v)} pç` }, { k: "Média móvel", v: formatNumero(fs.mediaMovel[i]), cor: "#e2e8f0" }, ...(d !== null ? [{ k: "vs anterior", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : [])] }, e.clientX, e.clientY)} onMouseLeave={hide} />
             </g>;
           })}
           {temForecast && <text x={cx(m)} y={PT + cH + 26} textAnchor="middle" fontSize={13} fill="#34d399" fontWeight={700}>proj.</text>}
@@ -862,7 +956,7 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
         </svg>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-7 gap-y-2 text-sm aprez-in-fade" style={{ animationDelay: "0.5s" }}>
+      <div className="mt-4 flex flex-wrap items-center gap-x-7 gap-y-2 text-sm aprez-in-fade shrink-0" style={{ animationDelay: "0.5s" }}>
         <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-4 h-3 rounded-sm" style={{ background: "#599cff" }} /> Produção</span>
         {m >= 3 && <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-6 border-t-[3px] border-slate-200" /> Média móvel</span>}
         {m >= 2 && <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-6 border-t-2 border-dashed" style={{ borderColor: fs.slope >= 0 ? "#34d399" : "#f87171" }} /> Tendência</span>}
@@ -880,8 +974,8 @@ function SlideRanking({ stats, nomeSup, corSup }: { stats: Stats; nomeSup: (k: s
   const top = stats.produtos.slice(0, 10);
   const maxProd = Math.max(...top.map((p) => p.total), 1);
   return (
-    <div>
-      <div className="space-y-2.5">
+    <div className="h-full flex flex-col">
+      <div className="flex-1 min-h-0 flex flex-col justify-between gap-2">
         {top.map((p, i) => (
           <div key={p.cod} className="aprez-in flex items-center gap-4" style={{ animationDelay: `${0.08 + i * 0.05}s` }}
             title={`${i + 1}º ${p.produto}\n${formatNumero(p.total)} pç · ${formatPercent(p.total / Math.max(stats.totalGeral, 1))} do total\nSupervisor: ${nomeSup(p.supKey)}`}>
@@ -945,9 +1039,9 @@ function SlideSupervisores({ stats, mesesSel, anosMultiplos, nomeSup, corSup }: 
   const series = stats.chaves.map((k) => ({ label: nomeSup(k), color: corSup(k), valores: stats.porMes.map((pm) => pm.porSup.get(k) ?? 0) }));
 
   return (
-    <div>
+    <div className="h-full flex flex-col">
       {/* topo: participação (rosca + barras) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-6 lg:gap-10 items-center mb-5">
+      <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-6 lg:gap-10 items-center mb-5 shrink-0">
         <div className="justify-self-center aprez-in-scale" style={{ animationDelay: "0.1s" }}>
           <Donut chaves={stats.chaves} totalPorSup={stats.totalPorSup} totalGeral={stats.totalGeral} corSup={corSup} size={150} grown={grown} nomeSup={nomeSup} />
         </div>
@@ -981,8 +1075,8 @@ function SlideSupervisores({ stats, mesesSel, anosMultiplos, nomeSup, corSup }: 
       </div>
 
       {/* embaixo: evolução mês a mês com variação entre meses */}
-      <div className="rounded-2xl border p-4 md:p-5 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.25s" }}>
-        <div className="flex items-center justify-between gap-4 mb-2">
+      <div className="rounded-2xl border p-4 md:p-5 aprez-in-scale flex-1 min-h-0 flex flex-col" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.25s" }}>
+        <div className="flex items-center justify-between gap-4 mb-2 shrink-0">
           <span className="text-xs uppercase tracking-widest text-slate-400">Produção mês a mês · variação entre meses</span>
           <div className="hidden sm:flex flex-wrap gap-x-4 gap-y-1">
             {stats.chaves.map((k) => (
@@ -994,8 +1088,8 @@ function SlideSupervisores({ stats, mesesSel, anosMultiplos, nomeSup, corSup }: 
           </div>
         </div>
         {temEvolucao
-          ? <MultiLinha series={series} labels={labels} variacao fitH={300} />
-          : <div className="text-slate-500 text-sm py-10 text-center">Escolha um escopo com 2+ meses na capa para ver a progressão.</div>}
+          ? <div className="flex-1 min-h-0"><MultiLinha series={series} labels={labels} variacao fitH="100%" /></div>
+          : <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">Escolha um escopo com 2+ meses na capa para ver a progressão.</div>}
       </div>
     </div>
   );
@@ -1003,9 +1097,10 @@ function SlideSupervisores({ stats, mesesSel, anosMultiplos, nomeSup, corSup }: 
 
 /* ─── Gráfico multi-linha (comparações); variacao = mostra Δ% entre meses ─── */
 function MultiLinha({ series, labels, variacao, fitH }: {
-  series: { label: string; color: string; valores: number[] }[]; labels: string[]; variacao?: boolean; fitH?: number;
+  series: { label: string; color: string; valores: number[] }[]; labels: string[]; variacao?: boolean; fitH?: number | string;
 }) {
   const grown = useGrow();
+  const { show, hide } = useTip();
   const n = labels.length;
   const allVals = series.flatMap((s) => s.valores);
   const maxVal = Math.max(...allVals, 1);
@@ -1032,9 +1127,9 @@ function MultiLinha({ series, labels, variacao, fitH }: {
           {s.valores.map((v, i) => {
             const ant = i > 0 ? s.valores[i - 1] : null;
             const d = ant && ant > 0 ? (v - ant) / ant : null;
-            return <circle key={i} cx={x(i)} cy={y(v)} r={7} fill="#070b16" stroke={s.color} strokeWidth={3} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s", cursor: "pointer" }}>
-              <title>{`${labels[i]}\n${s.label}: ${formatNumero(v)} pç${d !== null ? `\n${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))} vs mês anterior` : ""}`}</title>
-            </circle>;
+            const td: TipData = { titulo: labels[i], linhas: [{ k: s.label, v: `${formatNumero(v)} pç`, cor: s.color }, ...(d !== null ? [{ k: "vs anterior", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : [])] };
+            return <circle key={i} cx={x(i)} cy={y(v)} r={7} fill="#070b16" stroke={s.color} strokeWidth={3} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s", cursor: "pointer" }}
+              onMouseMove={(e) => show(td, e.clientX, e.clientY)} onMouseLeave={hide} />;
           })}
           {/* Δ% entre meses consecutivos */}
           {variacao && s.valores.map((v, i) => {
@@ -1053,8 +1148,9 @@ function MultiLinha({ series, labels, variacao, fitH }: {
 
 /* ─── Barras agrupadas A vs B (mês a mês, lado a lado) ─── */
 function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = "#34d399", fitH }: {
-  rotulos: string[]; serieA: number[]; serieB: number[]; grown: boolean; corA?: string; corB?: string; fitH?: number;
+  rotulos: string[]; serieA: number[]; serieB: number[]; grown: boolean; corA?: string; corB?: string; fitH?: number | string;
 }) {
+  const { show, hide } = useTip();
   const n = Math.max(rotulos.length, 1);
   const W = Math.max(640, n * 130), H = 330, PL = 70, PR = 20, PT = 52, PB = 40;
   const cW = W - PL - PR, cH = H - PT - PB;
@@ -1084,45 +1180,40 @@ function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = 
           <text x={xb + barW / 2} y={yb(b) - 7} textAnchor="middle" fontSize={12} fontWeight={700} fill="#fff" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(b)}</text>
           {pct !== null && <text x={cx(i)} y={26} textAnchor="middle" fontSize={13} fontWeight={800} fill={pct >= 0 ? "#34d399" : "#f87171"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .8s" }}>{pct >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</text>}
           <text x={cx(i)} y={PT + cH + 24} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{l}</text>
-          <rect x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent">
-            <title>{`${l}\nA: ${formatNumero(a)} pç\nB: ${formatNumero(b)} pç${pct !== null ? `\n${pct >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(pct))} (B vs A)` : ""}`}</title>
-          </rect>
+          <rect x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent" style={{ cursor: "pointer" }}
+            onMouseMove={(e) => show({ titulo: l, linhas: [{ k: "Período A", v: `${formatNumero(a)} pç`, cor: corA }, { k: "Período B", v: `${formatNumero(b)} pç`, cor: corB }, ...(pct !== null ? [{ k: "B vs A", v: `${pct >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(pct))}`, cor: pct >= 0 ? "#34d399" : "#f87171" }] : [])] }, e.clientX, e.clientY)} onMouseLeave={hide} />
         </g>;
       })}
     </svg>
   );
 }
 
-/* ─── Slide: Comparar períodos (semestre / ano / mês, filtrável por supervisor) ─── */
-function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, sup, setSup, a, b, setA, setB, nomeSup, corSup }: {
-  meses: MesInfo[]; mapa: Record<string, string>; supervisores: Supervisor[];
-  unidade: Unidade; sup: string; setSup: (s: string) => void;
-  a: string; b: string; setA: (c: string) => void; setB: (c: string) => void;
-  nomeSup: (k: string) => string; corSup: (k: string) => string;
+/* ─── Slide: Comparar períodos A vs B (conjuntos de meses, filtrável por supervisor) ─── */
+function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nomeSup, corSup }: {
+  mesesA: MesInfo[]; mesesB: MesInfo[]; mapa: Record<string, string>; supervisores: Supervisor[];
+  sup: string; setSup: (s: string) => void; nomeSup: (k: string) => string; corSup: (k: string) => string;
 }) {
   const grown = useGrow();
-  const periodos = useMemo(() => buildPeriodos(meses, unidade), [meses, unidade]);
 
-  const pA = periodos.find((p) => p.key === a);
-  const pB = periodos.find((p) => p.key === b);
-
-  // ordem global de supervisores (cores/empilhamento consistentes entre A e B)
   const chavesGlobais = useMemo(() => {
     const tot = new Map<string, number>();
-    for (const mi of meses) for (const [k, v] of porSupDoRel(mi.rel, mapa)) tot.set(k, (tot.get(k) ?? 0) + v);
+    for (const mi of [...mesesA, ...mesesB]) for (const [k, v] of porSupDoRel(mi.rel, mapa)) tot.set(k, (tot.get(k) ?? 0) + v);
     return Array.from(tot.keys()).filter((k) => (tot.get(k) ?? 0) > 0)
       .sort((x, y) => (x === SEM ? 1 : y === SEM ? -1 : (tot.get(y) ?? 0) - (tot.get(x) ?? 0)));
-  }, [meses, mapa]);
+  }, [mesesA, mesesB, mapa]);
 
-  // segmentos empilhados de um período (por supervisor, ou um único quando filtrado)
-  const segDe = (p?: Periodo) => {
-    if (!p) return [] as { key: string; color: string; valores: number[] }[];
-    if (sup !== "todos") return [{ key: sup, color: corSup(sup), valores: p.meses.map((mi) => valorMes(mi, sup, mapa)) }];
-    return chavesGlobais.map((k) => ({ key: k, color: corSup(k), valores: p.meses.map((mi) => porSupDoRel(mi.rel, mapa).get(k) ?? 0) }));
-  };
-  const segA = segDe(pA), segB = segDe(pB);
-  const rotA = pA ? pA.meses.map((mi) => nomeMesAbrev(mi.mes)) : [];
-  const rotB = pB ? pB.meses.map((mi) => nomeMesAbrev(mi.mes)) : [];
+  // agrupamento automático p/ legibilidade: no máx ~9 barras por painel
+  const nMax = Math.max(mesesA.length, mesesB.length);
+  const k = nMax <= 9 ? 1 : Math.ceil(nMax / 9);
+  const bucketize = (arr: MesInfo[]) => { const g: MesInfo[][] = []; for (let i = 0; i < arr.length; i += k) g.push(arr.slice(i, i + k)); return g; };
+  const rotG = (g: MesInfo[]) => k === 1 ? nomeMesAbrev(g[0].mes) : `${nomeMesAbrev(g[0].mes)}–${nomeMesAbrev(g[g.length - 1].mes)}`;
+  const segOf = (grupos: MesInfo[][]) => sup !== "todos"
+    ? [{ key: sup, color: corSup(sup), valores: grupos.map((g) => g.reduce((s, mi) => s + valorMes(mi, sup, mapa), 0)) }]
+    : chavesGlobais.map((c) => ({ key: c, color: corSup(c), valores: grupos.map((g) => g.reduce((s, mi) => s + (porSupDoRel(mi.rel, mapa).get(c) ?? 0), 0)) }));
+
+  const gA = bucketize(mesesA), gB = bucketize(mesesB);
+  const rotA = gA.map(rotG), rotB = gB.map(rotG);
+  const segA = segOf(gA), segB = segOf(gB);
   const totMes = (seg: { valores: number[] }[], i: number) => seg.reduce((s, x) => s + (x.valores[i] || 0), 0);
   const totalA = rotA.reduce((s, _, i) => s + totMes(segA, i), 0);
   const totalB = rotB.reduce((s, _, i) => s + totMes(segB, i), 0);
@@ -1130,24 +1221,19 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, sup, setSup, a, b
   const delta = totalA > 0 ? (totalB - totalA) / totalA : 0;
   const supLabel = sup === "todos" ? "Todos os supervisores" : nomeSup(sup);
 
-  // quando os dois períodos cobrem os MESMOS meses (ex.: 1ºsem/25 vs 1ºsem/26),
-  // mostramos um único gráfico de barras lado a lado.
-  const mesesNumA = pA ? pA.meses.map((mi) => mi.mes) : [];
-  const mesesNumB = pB ? pB.meses.map((mi) => mi.mes) : [];
-  const alinhado = mesesNumA.length > 0 && mesesNumA.length === mesesNumB.length && mesesNumA.every((m, i) => m === mesesNumB[i]);
+  // mesmos meses (ex.: T1/25 vs T1/26) → um único gráfico de barras lado a lado
+  const numA = mesesA.map((mi) => mi.mes), numB = mesesB.map((mi) => mi.mes);
+  const alinhado = numA.length > 0 && numA.length === numB.length && numA.every((m, i) => m === numB[i]);
   const serieMesA = rotA.map((_, i) => totMes(segA, i));
   const serieMesB = rotB.map((_, i) => totMes(segB, i));
-  const semDados = rotA.length === 0 || rotB.length === 0;
+  const semDados = mesesA.length === 0 || mesesB.length === 0;
+  const lblA = periodoTexto(mesesA), lblB = periodoTexto(mesesB);
 
-  const SelHeader = ({ lado, cor, total, periodo }: { lado: "A" | "B"; cor: string; total: number; periodo?: Periodo }) => (
+  const Header = ({ lado, cor, total, label }: { lado: string; cor: string; total: number; label: string }) => (
     <div className="rounded-2xl border p-5 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: cor + "55" }}>
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="text-xs uppercase tracking-widest text-slate-400">Período {lado}</span>
-        <select value={lado === "A" ? a : b} onChange={(e) => (lado === "A" ? setA : setB)(e.target.value)}
-          className="bg-transparent border rounded-lg px-3 py-1.5 text-sm font-bold outline-none cursor-pointer max-w-[12rem]"
-          style={{ borderColor: cor, color: "#fff" }}>
-          {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629", color: "#fff" }}>{p.label}</option>)}
-        </select>
+      <div className="flex items-center gap-2 mb-2">
+        <span className="w-2.5 h-2.5 rounded-full" style={{ background: cor }} />
+        <span className="text-xs uppercase tracking-widest text-slate-400">Período {lado} · {label}</span>
       </div>
       <div className="flex items-end gap-2">
         <span className="text-4xl md:text-5xl font-black text-white tabular-nums leading-none">{formatNumero(total)}</span>
@@ -1157,9 +1243,8 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, sup, setSup, a, b
   );
 
   return (
-    <div>
-      {/* controles: filtro de supervisor (granularidade e A/B vêm da capa) */}
-      <div className="flex flex-wrap items-center gap-3 mb-5">
+    <div className="h-full flex flex-col">
+      <div className="flex flex-wrap items-center gap-3 mb-5 shrink-0">
         <span className="text-xs uppercase tracking-widest text-slate-500">Filtrar supervisor</span>
         <select value={sup} onChange={(e) => setSup(e.target.value)}
           className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
@@ -1167,49 +1252,47 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, sup, setSup, a, b
           <option value="todos" style={{ background: "#0f1629" }}>Todos os supervisores</option>
           {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
         </select>
-        <span className="text-xs text-slate-500">{supLabel} · agrupado por {unidade}</span>
+        <span className="text-xs text-slate-500">{supLabel}{k > 1 ? ` · barras agrupadas (${k}M) p/ legibilidade` : ""}</span>
       </div>
 
-      {/* cabeçalho: A / Δ / B */}
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 md:gap-5 mb-5">
-        <SelHeader lado="A" cor="#599cff" total={totalA} periodo={pA} />
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 md:gap-5 mb-5 shrink-0">
+        <Header lado="A" cor="#599cff" total={totalA} label={lblA} />
         <div className="flex md:flex-col items-center justify-center gap-1 aprez-in-scale" style={{ animationDelay: "0.15s" }}>
           <div className="text-xs uppercase tracking-widest text-slate-400">Variação</div>
           <div className="text-4xl md:text-5xl"><Delta pct={delta} /></div>
           <div className="text-slate-500 text-sm tabular-nums">{totalB - totalA >= 0 ? "+" : ""}{formatNumero(totalB - totalA)}</div>
         </div>
-        <SelHeader lado="B" cor="#34d399" total={totalB} periodo={pB} />
+        <Header lado="B" cor="#34d399" total={totalB} label={lblB} />
       </div>
 
-      {/* gráfico — altura reservada p/ o layout não "pular" ao trocar período/alinhamento */}
-      <div style={{ minHeight: "25rem" }}>
+      <div className="flex-1 min-h-0 flex flex-col">
         {semDados ? (
-          <div className="text-slate-500 text-center py-16">Sem dados nos períodos para o supervisor escolhido.</div>
+          <div className="flex-1 flex items-center justify-center text-slate-500">Sem dados nos períodos para o supervisor escolhido.</div>
         ) : alinhado ? (
           <>
-            <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
-              <GroupedBars rotulos={rotA} serieA={serieMesA} serieB={serieMesB} grown={grown} fitH={330} />
+            <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale flex-1 min-h-0 flex flex-col" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
+              <GroupedBars rotulos={rotA} serieA={serieMesA} serieB={serieMesB} grown={grown} fitH="100%" />
             </div>
-            <div className="mt-4 flex items-center justify-center gap-7 text-sm aprez-in-fade">
-              <span className="flex items-center gap-2 text-slate-300"><span className="w-4 h-3 rounded-sm" style={{ background: "#599cff" }} /> {pA?.label}</span>
-              <span className="flex items-center gap-2 text-slate-300"><span className="w-4 h-3 rounded-sm" style={{ background: "#34d399" }} /> {pB?.label}</span>
-              <span className="text-slate-500">▲▼ = diferença mês a mês</span>
+            <div className="mt-4 flex items-center justify-center gap-7 text-sm aprez-in-fade shrink-0">
+              <span className="flex items-center gap-2 text-slate-300"><span className="w-4 h-3 rounded-sm" style={{ background: "#599cff" }} /> {lblA}</span>
+              <span className="flex items-center gap-2 text-slate-300"><span className="w-4 h-3 rounded-sm" style={{ background: "#34d399" }} /> {lblB}</span>
+              <span className="text-slate-500">▲▼ = diferença período a período</span>
             </div>
           </>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="rounded-2xl border p-5 aprez-in" style={{ borderColor: "#599cff55", background: "var(--aprez-surface)" }}>
-                <div className="text-xs uppercase tracking-widest text-slate-400 mb-2">{pA?.label}</div>
-                <BarrasEmpilhadas rotulos={rotA} segmentos={segA} max={maxBar} grown={grown} fitH={300} variacao rotuloSeg={nomeSup} />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 flex-1 min-h-0">
+              <div className="rounded-2xl border p-5 aprez-in flex flex-col min-h-0" style={{ borderColor: "#599cff55", background: "var(--aprez-surface)" }}>
+                <div className="text-xs uppercase tracking-widest text-slate-400 mb-2 shrink-0">{lblA}</div>
+                <div className="flex-1 min-h-0"><BarrasEmpilhadas rotulos={rotA} segmentos={segA} max={maxBar} grown={grown} fitH="100%" variacao rotuloSeg={nomeSup} /></div>
               </div>
-              <div className="rounded-2xl border p-5 aprez-in" style={{ borderColor: "#34d39955", background: "var(--aprez-surface)" }}>
-                <div className="text-xs uppercase tracking-widest text-slate-400 mb-2">{pB?.label}</div>
-                <BarrasEmpilhadas rotulos={rotB} segmentos={segB} max={maxBar} grown={grown} fitH={300} variacao rotuloSeg={nomeSup} />
+              <div className="rounded-2xl border p-5 aprez-in flex flex-col min-h-0" style={{ borderColor: "#34d39955", background: "var(--aprez-surface)" }}>
+                <div className="text-xs uppercase tracking-widest text-slate-400 mb-2 shrink-0">{lblB}</div>
+                <div className="flex-1 min-h-0"><BarrasEmpilhadas rotulos={rotB} segmentos={segB} max={maxBar} grown={grown} fitH="100%" variacao rotuloSeg={nomeSup} /></div>
               </div>
             </div>
             {sup === "todos" && chavesGlobais.length > 0 && (
-              <div className="mt-4 aprez-in-fade"><LegendaSup chaves={chavesGlobais} nomeSup={nomeSup} corSup={corSup} /></div>
+              <div className="mt-4 aprez-in-fade shrink-0"><LegendaSup chaves={chavesGlobais} nomeSup={nomeSup} corSup={corSup} /></div>
             )}
           </>
         )}
@@ -1236,14 +1319,14 @@ function SlideFamilias({ stats, mesesSel, anosMultiplos, sel, setSel }: {
   const rotulos = mesesSel.map((m) => `${nomeMesAbrev(m.mes)}${anosMultiplos ? "/" + String(m.ano).slice(-2) : ""}`);
 
   return (
-    <div>
-      <p className="text-slate-400 mb-4 text-sm">
+    <div className="h-full flex flex-col">
+      <p className="text-slate-400 mb-4 text-sm shrink-0">
         <strong className="text-slate-200">{familias.length}</strong> famílias agrupadas a partir de <strong className="text-slate-200">{skus}</strong> variações (SKUs) — clique numa família para detalhar.
       </p>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid lg:grid-cols-2 gap-6 flex-1 min-h-0">
         {/* ranking de famílias (clicável) */}
-        <div className="space-y-2">
+        <div className="flex flex-col justify-between gap-2 min-h-0">
           {top.map((f, i) => {
             const ativo = f.nome === atual?.nome;
             return (
@@ -1288,8 +1371,8 @@ function DetalheFamilia({ familia, rotulos, mostrarChart, totalGeral }: {
   const mmUlt = fs.mediaMovel[fs.mediaMovel.length - 1] ?? 0;
 
   return (
-    <div className="rounded-2xl border p-5 md:p-6 aprez-in-scale flex flex-col" style={{ background: "var(--aprez-surface)", borderColor: "#599cff55" }}>
-      <div className="flex items-start justify-between gap-3 mb-1">
+    <div className="rounded-2xl border p-5 md:p-6 aprez-in-scale flex flex-col h-full min-h-0" style={{ background: "var(--aprez-surface)", borderColor: "#599cff55" }}>
+      <div className="flex items-start justify-between gap-3 mb-1 shrink-0">
         <div className="min-w-0">
           <div className="text-xs uppercase tracking-widest text-slate-400">Família</div>
           <div className="text-2xl font-black text-white leading-tight truncate">{familia.nome}</div>
@@ -1301,7 +1384,7 @@ function DetalheFamilia({ familia, rotulos, mostrarChart, totalGeral }: {
       </div>
 
       {mostrarChart && (
-        <div className="mt-3 mb-4">
+        <div className="mt-3 mb-4 shrink-0">
           <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
             <span className="text-xs uppercase tracking-widest text-slate-500">Evolução da família · variação entre meses</span>
             <span className="flex items-center gap-3 text-xs">
@@ -1314,7 +1397,7 @@ function DetalheFamilia({ familia, rotulos, mostrarChart, totalGeral }: {
         </div>
       )}
 
-      <div className="flex items-center justify-between mb-2">
+      <div className="flex items-center justify-between mb-2 shrink-0">
         <span className="text-xs uppercase tracking-widest text-slate-500">Variações por volume</span>
         {totalPag > 1 && (
           <span className="flex items-center gap-1.5">
@@ -1324,8 +1407,8 @@ function DetalheFamilia({ familia, rotulos, mostrarChart, totalGeral }: {
           </span>
         )}
       </div>
-      {/* altura reservada p/ 4 itens — evita o layout "pular" ao paginar */}
-      <div className="space-y-3" style={{ minHeight: "10.5rem" }}>
+      {/* preenche o espaço restante; distribui as 4 variações p/ não sobrar buraco */}
+      <div className="flex-1 min-h-0 flex flex-col justify-around gap-3" style={{ minHeight: "10.5rem" }}>
         {pagina.map((v) => (
           <div key={v.cod} title={`${v.produto}\nCód. ${v.cod} · ${formatNumero(v.total)} pç · ${formatPercent(v.total / Math.max(familia.total, 1))} da família`}>
             <div className="flex items-baseline justify-between text-sm mb-1">
