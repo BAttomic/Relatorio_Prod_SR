@@ -201,10 +201,10 @@ export default function ApresentacaoPage() {
     const arr: { id: string; render: () => React.ReactNode }[] = [];
     arr.push({ id: "capa", render: () => <SlideCapa stats={stats} mesesSel={mesesSel} escopo={escopo} setEscopo={setEscopo} totalMeses={mesesDisponiveis.length} /> });
     arr.push({ id: "kpis", render: () => <SlideKPIs stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
-    if (mesesSel.length >= 2) arr.push({ id: "evolucao", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
+    if (mesesSel.length >= 2) arr.push({ id: "evolucao", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} corSup={corSup} nomeSup={nomeSup} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", render: () => <SlideSupervisores stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
-    if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={cmpUnidade} setUnidade={setCmpUnidade} sup={cmpSup} setSup={setCmpSup} a={cmpA} b={cmpB} setA={setCmpA} setB={setCmpB} nomeSup={nomeSup} /> });
+    if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={cmpUnidade} setUnidade={setCmpUnidade} sup={cmpSup} setSup={setCmpSup} a={cmpA} b={cmpB} setA={setCmpA} setB={setCmpB} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "cmp-produto", render: () => <SlideCmpProduto stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={produtosCmp} setSel={setProdutosCmp} /> });
     if (stats.chaves.filter((k) => k !== SEM).length >= 2) arr.push({ id: "cmp-sup", render: () => <SlideCmpSupervisor stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={supsCmp} setSel={setSupsCmp} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
@@ -281,7 +281,10 @@ export default function ApresentacaoPage() {
           </div>
           <span className="text-xs font-semibold uppercase tracking-[0.25em] text-slate-400">Relatório de Produção</span>
         </div>
-        <button onClick={sair} title="Sair (Esc)" className="aprez-ctrl w-9 h-9 opacity-40 hover:opacity-100">{Ico.close}</button>
+        <div className="flex items-center gap-4">
+          <span className="text-sm tabular-nums text-slate-400 font-semibold">{clampedIdx + 1} <span className="text-slate-600">/ {total}</span></span>
+          <button onClick={sair} title="Sair (Esc)" className="aprez-ctrl w-9 h-9 opacity-40 hover:opacity-100">{Ico.close}</button>
+        </div>
       </header>
 
       {/* conteúdo do slide (clique avança; setas navegam) */}
@@ -292,8 +295,15 @@ export default function ApresentacaoPage() {
         </div>
       </main>
 
-      {/* rodapé: só o auto-play */}
-      <footer className="relative shrink-0 px-8 pb-5 pt-2 flex items-center justify-center">
+      {/* rodapé: indicador de páginas + auto-play */}
+      <footer className="relative shrink-0 px-8 pb-5 pt-2 flex items-center justify-center gap-5">
+        <div className="flex items-center gap-1.5">
+          {slides.map((s, i) => (
+            <button key={s.id} onClick={() => { setAuto(false); irPara(i); }} title={`Slide ${i + 1}`}
+              className="h-2 rounded-full transition-all"
+              style={{ width: i === clampedIdx ? 26 : 8, background: i === clampedIdx ? "var(--aprez-accent)" : "rgba(255,255,255,0.22)" }} />
+          ))}
+        </div>
         <button onClick={() => setAuto((a) => !a)} title="Apresentar automaticamente (P)"
           className="aprez-ctrl h-11 px-5 gap-2 !rounded-full text-sm font-semibold"
           data-on={auto} style={auto ? { background: "var(--aprez-accent)", color: "#fff", borderColor: "var(--aprez-accent)" } : undefined}>
@@ -360,10 +370,6 @@ function SlideCapa({ stats, mesesSel, escopo, setEscopo, totalMeses }: {
         ))}
         <span className="text-xs text-slate-500 ml-1">· {mesesSel.length}/{totalMeses} meses</span>
       </div>
-
-      <div className="mt-10 text-sm text-slate-500 aprez-in-fade" style={{ animationDelay: "0.45s" }}>
-        Use <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300 text-xs">←</kbd> <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300 text-xs">→</kbd> para navegar · <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300 text-xs">F</kbd> tela cheia · <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300 text-xs">P</kbd> auto-play
-      </div>
     </div>
   );
 }
@@ -407,58 +413,101 @@ function SlideKPIs({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel: MesIn
   );
 }
 
-/* ─── Slide: Evolução ─── */
-function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: boolean }) {
-  const grown = useGrow();
-  const vals = stats.porMes.map((p) => p.total);
-  const n = vals.length;
-  const maxVal = Math.max(...vals, 1);
-  const W = 1280, H = 540, PL = 90, PR = 30, PT = 30, PB = 56;
+/* ─── Barras empilhadas (composição por supervisor) ─── */
+function BarrasEmpilhadas({ rotulos, segmentos, max, grown, height = 220, large = false, media }: {
+  rotulos: string[];
+  segmentos: { key: string; color: string; valores: number[] }[];
+  max: number; grown: boolean; height?: number; large?: boolean; media?: number;
+}) {
+  const uid = React.useId().replace(/[:]/g, "");
+  const n = Math.max(rotulos.length, 1);
+  const W = Math.max(large ? 680 : 300, n * (large ? 100 : 82));
+  const H = height, PL = large ? 72 : 46, PR = 16, PT = 30, PB = 34;
   const cW = W - PL - PR, cH = H - PT - PB;
-  const slotW = cW / n, barW = Math.min(slotW * 0.56, 90);
-  const cx = (i: number) => PL + i * slotW + slotW / 2;
-  const cyTop = (v: number) => PT + cH * (1 - v / maxVal);
-  const maxI = vals.indexOf(maxVal);
-  const mediaY = cyTop(stats.mediaMensal);
+  const slot = cW / n, barW = Math.min(slot * 0.62, large ? 74 : 56);
+  const cx = (i: number) => PL + i * slot + slot / 2;
+  const yTop = (v: number) => PT + cH * (1 - v / max);
+  const totais = rotulos.map((_, i) => segmentos.reduce((s, seg) => s + (seg.valores[i] || 0), 0));
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      {[0, 0.5, 1].map((p) => {
+        const y = PT + cH * (1 - p);
+        return <g key={p}>
+          <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
+          <text x={PL - 10} y={y + 5} textAnchor="end" fontSize={large ? 14 : 12} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(max * p))}</text>
+        </g>;
+      })}
+      <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="rgba(255,255,255,0.16)" strokeWidth={1} />
+      <clipPath id={`clip${uid}`}>
+        <rect className="aprez-grow" x={PL - 4} y={grown ? PT : PT + cH} width={cW + 8} height={grown ? cH : 0} />
+      </clipPath>
+      <g clipPath={`url(#clip${uid})`}>
+        {rotulos.map((_, i) => {
+          let acc = 0;
+          return segmentos.map((seg, si) => {
+            const v = seg.valores[i] || 0;
+            if (v <= 0) return null;
+            const h = (v / max) * cH;
+            const y = PT + cH - ((acc + v) / max) * cH;
+            acc += v;
+            const topo = si === segmentos.length - 1 || segmentos.slice(si + 1).every((s) => (s.valores[i] || 0) === 0);
+            return <rect key={si} x={cx(i) - barW / 2} y={y} width={barW} height={h} fill={seg.color} rx={topo ? 4 : 0} />;
+          });
+        })}
+      </g>
+      {media !== undefined && (
+        <line x1={PL} y1={yTop(media)} x2={W - PR} y2={yTop(media)} stroke="#fbbf24" strokeWidth={2} strokeDasharray="7,5" opacity={grown ? 0.85 : 0} style={{ transition: "opacity .6s .7s" }} />
+      )}
+      {totais.map((t, i) => t > 0 ? (
+        <text key={i} x={cx(i)} y={yTop(t) - 9} textAnchor="middle" fontSize={large ? 16 : 13} fontWeight={700} fill="#e2e8f0" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(t)}</text>
+      ) : null)}
+      {rotulos.map((l, i) => <text key={i} x={cx(i)} y={PT + cH + 23} textAnchor="middle" fontSize={large ? 15 : 13} fill="#94a3b8" fontWeight={600}>{l}</text>)}
+    </svg>
+  );
+}
+
+/* Legenda de supervisores (chips com cor + nome + total opcional) */
+function LegendaSup({ chaves, nomeSup, corSup, totalPorSup }: {
+  chaves: string[]; nomeSup: (k: string) => string; corSup: (k: string) => string; totalPorSup?: Map<string, number>;
+}) {
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-2">
+      {chaves.map((k) => (
+        <span key={k} className="flex items-center gap-2 text-sm">
+          <span className="w-3.5 h-3.5 rounded" style={{ background: corSup(k) }} />
+          <span className={k === SEM ? "text-rose-400 font-semibold" : "text-slate-200 font-semibold"}>{nomeSup(k)}</span>
+          {totalPorSup && <span className="text-slate-500 tabular-nums">{formatNumero(totalPorSup.get(k) ?? 0)}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/* ─── Slide: Evolução (empilhada por supervisor) ─── */
+function SlideEvolucao({ stats, anosMultiplos, corSup, nomeSup }: {
+  stats: Stats; anosMultiplos: boolean; corSup: (k: string) => string; nomeSup: (k: string) => string;
+}) {
+  const grown = useGrow();
+  const n = stats.porMes.length;
+  const rotulos = stats.porMes.map((pm) => `${nomeMesAbrev(pm.info.mes)}${anosMultiplos ? "/" + String(pm.info.ano).slice(-2) : ""}`);
+  const segmentos = stats.chaves.map((k) => ({ key: k, color: corSup(k), valores: stats.porMes.map((pm) => pm.porSup.get(k) ?? 0) }));
+  const max = Math.max(1, ...stats.porMes.map((pm) => pm.total));
 
   return (
     <div>
       <Kicker>Linha do tempo</Kicker>
       <Titulo>Evolução da produção</Titulo>
+      <p className="text-slate-400 -mt-4 mb-4 text-sm">Cada barra é o total do mês, empilhado pela contribuição de cada supervisor.</p>
       <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.1s" }}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
-          {[0, 0.25, 0.5, 0.75, 1].map((p) => {
-            const y = PT + cH * (1 - p);
-            return <g key={p}>
-              <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
-              <text x={PL - 12} y={y + 5} textAnchor="end" fontSize={15} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(maxVal * p))}</text>
-            </g>;
-          })}
-          {vals.map((v, i) => {
-            const bhFull = Math.max(3, (v / maxVal) * cH);
-            const bh = grown ? bhFull : 0;
-            const bx = cx(i) - barW / 2, by = PT + cH - bh;
-            const best = i === maxI;
-            return <g key={i}>
-              <rect className="aprez-grow" x={bx} y={by} width={barW} height={bh} rx={6} fill={best ? "#fbbf24" : "url(#barGrad)"} />
-              <text x={cx(i)} y={by - 12} textAnchor="middle" fontSize={17} fontWeight={700} fill={best ? "#fbbf24" : "#cbd5e1"} opacity={grown ? 1 : 0} style={{ transition: "opacity .6s .5s" }}>{fmtK(v)}</text>
-              <text x={cx(i)} y={PT + cH + 28} textAnchor="middle" fontSize={16} fill="#94a3b8" fontWeight={600}>
-                {nomeMesAbrev(stats.porMes[i].info.mes)}{anosMultiplos ? `/${String(stats.porMes[i].info.ano).slice(-2)}` : ""}
-              </text>
-            </g>;
-          })}
-          <line x1={PL} y1={mediaY} x2={W - PR} y2={mediaY} stroke="#fbbf24" strokeWidth={2} strokeDasharray="7,5" opacity={grown ? 0.8 : 0} style={{ transition: "opacity .6s .7s" }} />
-          <defs>
-            <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#599cff" /><stop offset="100%" stopColor="#1f59e0" />
-            </linearGradient>
-          </defs>
-        </svg>
+        <BarrasEmpilhadas rotulos={rotulos} segmentos={segmentos} max={max} grown={grown} height={420} large media={stats.mediaMensal} />
       </div>
-      <div className="mt-5 flex flex-wrap gap-x-10 gap-y-2 text-base text-slate-300 aprez-in-fade" style={{ animationDelay: "0.5s" }}>
-        <span className="flex items-center gap-2"><span className="inline-block w-6 border-t-2 border-dashed border-amber-400" /> Média: <strong className="text-white">{formatNumero(stats.mediaMensal)}</strong>/mês</span>
-        {n >= 3 && <span className="flex items-center gap-2">Tendência: <strong className={stats.slope >= 0 ? "text-emerald-400" : "text-rose-400"}>{stats.slope >= 0 ? "crescente" : "decrescente"} ({stats.slope >= 0 ? "+" : ""}{formatNumero(Math.round(stats.slope))}/mês)</strong></span>}
-        <span>Variação total: <Delta pct={stats.variacaoPeriodo} /></span>
+      <div className="mt-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 aprez-in-fade" style={{ animationDelay: "0.5s" }}>
+        <LegendaSup chaves={stats.chaves} nomeSup={nomeSup} corSup={corSup} totalPorSup={stats.totalPorSup} />
+        <div className="flex flex-wrap gap-x-8 gap-y-1 text-base text-slate-300 shrink-0">
+          <span className="flex items-center gap-2"><span className="inline-block w-6 border-t-2 border-dashed border-amber-400" /> Média: <strong className="text-white">{formatNumero(stats.mediaMensal)}</strong>/mês</span>
+          {n >= 3 && <span>Tendência: <strong className={stats.slope >= 0 ? "text-emerald-400" : "text-rose-400"}>{stats.slope >= 0 ? "↗ crescente" : "↘ decrescente"}</strong></span>}
+          <span>Variação: <Delta pct={stats.variacaoPeriodo} /></span>
+        </div>
       </div>
     </div>
   );
@@ -678,38 +727,12 @@ function SlideCmpSupervisor({ stats, mesesSel, anosMultiplos, sel, setSel, nomeS
   );
 }
 
-/* ─── Mini gráfico de barras por mês (usado na comparação de períodos) ─── */
-function MiniBarras({ serie, cor, max, grown }: {
-  serie: { label: string; val: number }[]; cor: string; max: number; grown: boolean;
-}) {
-  const n = Math.max(serie.length, 1);
-  const W = Math.max(280, n * 78), H = 210, PL = 44, PR = 12, PT = 26, PB = 34;
-  const cW = W - PL - PR, cH = H - PT - PB;
-  const slot = cW / n, barW = Math.min(slot * 0.62, 56);
-  const cx = (i: number) => PL + i * slot + slot / 2;
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
-      <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="rgba(255,255,255,0.14)" strokeWidth={1} />
-      {serie.map((s, i) => {
-        const bh = grown ? Math.max(2, (s.val / max) * cH) : 0;
-        const bx = cx(i) - barW / 2, by = PT + cH - bh;
-        return (
-          <g key={i}>
-            <rect className="aprez-grow" x={bx} y={by} width={barW} height={bh} rx={5} fill={cor} />
-            <text x={cx(i)} y={by - 8} textAnchor="middle" fontSize={15} fontWeight={700} fill="#e2e8f0" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .5s" }}>{s.val > 0 ? fmtK(s.val) : ""}</text>
-            <text x={cx(i)} y={PT + cH + 22} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{s.label}</text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
 /* ─── Slide: Comparar períodos (semestre / ano / mês, filtrável por supervisor) ─── */
-function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, setSup, a, b, setA, setB, nomeSup }: {
+function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, setSup, a, b, setA, setB, nomeSup, corSup }: {
   meses: MesInfo[]; mapa: Record<string, string>; supervisores: Supervisor[];
   unidade: Unidade; setUnidade: (u: Unidade) => void; sup: string; setSup: (s: string) => void;
-  a: string; b: string; setA: (c: string) => void; setB: (c: string) => void; nomeSup: (k: string) => string;
+  a: string; b: string; setA: (c: string) => void; setB: (c: string) => void;
+  nomeSup: (k: string) => string; corSup: (k: string) => string;
 }) {
   const grown = useGrow();
   const periodos = useMemo(() => buildPeriodos(meses, unidade), [meses, unidade]);
@@ -725,34 +748,48 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, 
   const pA = periodos.find((p) => p.key === a);
   const pB = periodos.find((p) => p.key === b);
 
-  const serie = (p?: Periodo) => (p ? p.meses.map((mi) => ({ label: nomeMesAbrev(mi.mes), val: valorMes(mi, sup, mapa) })) : []);
-  const serieA = serie(pA), serieB = serie(pB);
-  const totalA = serieA.reduce((s, x) => s + x.val, 0);
-  const totalB = serieB.reduce((s, x) => s + x.val, 0);
-  const maxBar = Math.max(1, ...serieA.map((s) => s.val), ...serieB.map((s) => s.val));
+  // ordem global de supervisores (cores/empilhamento consistentes entre A e B)
+  const chavesGlobais = useMemo(() => {
+    const tot = new Map<string, number>();
+    for (const mi of meses) for (const [k, v] of porSupDoRel(mi.rel, mapa)) tot.set(k, (tot.get(k) ?? 0) + v);
+    return Array.from(tot.keys()).filter((k) => (tot.get(k) ?? 0) > 0)
+      .sort((x, y) => (x === SEM ? 1 : y === SEM ? -1 : (tot.get(y) ?? 0) - (tot.get(x) ?? 0)));
+  }, [meses, mapa]);
+
+  // segmentos empilhados de um período (por supervisor, ou um único quando filtrado)
+  const segDe = (p?: Periodo) => {
+    if (!p) return [] as { key: string; color: string; valores: number[] }[];
+    if (sup !== "todos") return [{ key: sup, color: corSup(sup), valores: p.meses.map((mi) => valorMes(mi, sup, mapa)) }];
+    return chavesGlobais.map((k) => ({ key: k, color: corSup(k), valores: p.meses.map((mi) => porSupDoRel(mi.rel, mapa).get(k) ?? 0) }));
+  };
+  const segA = segDe(pA), segB = segDe(pB);
+  const rotA = pA ? pA.meses.map((mi) => nomeMesAbrev(mi.mes)) : [];
+  const rotB = pB ? pB.meses.map((mi) => nomeMesAbrev(mi.mes)) : [];
+  const totMes = (seg: { valores: number[] }[], i: number) => seg.reduce((s, x) => s + (x.valores[i] || 0), 0);
+  const totalA = rotA.reduce((s, _, i) => s + totMes(segA, i), 0);
+  const totalB = rotB.reduce((s, _, i) => s + totMes(segB, i), 0);
+  const maxBar = Math.max(1, ...rotA.map((_, i) => totMes(segA, i)), ...rotB.map((_, i) => totMes(segB, i)));
   const delta = totalA > 0 ? (totalB - totalA) / totalA : 0;
   const supLabel = sup === "todos" ? "Todos os supervisores" : nomeSup(sup);
 
-  const SelPeriodo = ({ valor, set, cor }: { valor: string; set: (c: string) => void; cor: string }) => (
-    <select value={valor} onChange={(e) => set(e.target.value)}
-      className="bg-transparent border rounded-lg px-3 py-1.5 text-base font-bold outline-none cursor-pointer max-w-[14rem]"
-      style={{ borderColor: cor, color: "#fff" }}>
-      {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629", color: "#fff" }}>{p.label}</option>)}
-    </select>
-  );
-
-  const Painel = ({ titulo, cor, periodo, serie: s, total }: { titulo: string; cor: string; periodo?: Periodo; serie: { label: string; val: number }[]; total: number }) => (
+  const Painel = ({ titulo, cor, lado, rotulos, seg, total }: {
+    titulo: string; cor: string; lado: "A" | "B"; rotulos: string[]; seg: { key: string; color: string; valores: number[] }[]; total: number;
+  }) => (
     <div className="rounded-2xl border p-5 md:p-6 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: cor + "55" }}>
       <div className="flex items-center justify-between gap-3 mb-3">
         <span className="text-xs uppercase tracking-widest text-slate-400">{titulo}</span>
-        <SelPeriodo valor={periodo === pA ? a : b} set={periodo === pA ? setA : setB} cor={cor} />
+        <select value={lado === "A" ? a : b} onChange={(e) => (lado === "A" ? setA : setB)(e.target.value)}
+          className="bg-transparent border rounded-lg px-3 py-1.5 text-base font-bold outline-none cursor-pointer max-w-[14rem]"
+          style={{ borderColor: cor, color: "#fff" }}>
+          {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629", color: "#fff" }}>{p.label}</option>)}
+        </select>
       </div>
       <div className="flex items-end gap-2 mb-1">
         <span className="text-4xl md:text-5xl font-black text-white tabular-nums leading-none">{formatNumero(total)}</span>
         <span className="text-slate-500 text-sm mb-1">peças no período</span>
       </div>
-      {s.length > 0
-        ? <MiniBarras serie={s} cor={cor} max={maxBar} grown={grown} />
+      {rotulos.length > 0
+        ? <BarrasEmpilhadas rotulos={rotulos} segmentos={seg} max={maxBar} grown={grown} height={220} />
         : <div className="text-slate-500 text-sm py-8 text-center">Sem dados neste período para o supervisor escolhido.</div>}
     </div>
   );
@@ -785,14 +822,21 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, 
 
       {/* painéis A / Δ / B */}
       <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-stretch gap-5 md:gap-6">
-        <Painel titulo="Período A" cor="#599cff" periodo={pA} serie={serieA} total={totalA} />
+        <Painel titulo="Período A" cor="#599cff" lado="A" rotulos={rotA} seg={segA} total={totalA} />
         <div className="flex md:flex-col items-center justify-center gap-2 aprez-in-scale" style={{ animationDelay: "0.15s" }}>
           <div className="text-xs uppercase tracking-widest text-slate-400">Variação</div>
           <div className="text-4xl md:text-5xl"><Delta pct={delta} /></div>
           <div className="text-slate-500 text-sm tabular-nums">{totalB - totalA >= 0 ? "+" : ""}{formatNumero(totalB - totalA)}</div>
         </div>
-        <Painel titulo="Período B" cor="#34d399" periodo={pB} serie={serieB} total={totalB} />
+        <Painel titulo="Período B" cor="#34d399" lado="B" rotulos={rotB} seg={segB} total={totalB} />
       </div>
+
+      {/* legenda de supervisores (só quando empilhado por todos) */}
+      {sup === "todos" && chavesGlobais.length > 0 && (
+        <div className="mt-5 aprez-in-fade" style={{ animationDelay: "0.4s" }}>
+          <LegendaSup chaves={chavesGlobais} nomeSup={nomeSup} corSup={corSup} />
+        </div>
+      )}
     </div>
   );
 }

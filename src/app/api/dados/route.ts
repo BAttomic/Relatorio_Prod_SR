@@ -12,6 +12,7 @@ import {
   conferirNomeComPeriodo,
   competenciaDoPeriodo,
   rotuloCompetencia,
+  ehPeriodoConsolidado,
 } from "@/lib/competencia";
 import type { RelatorioImportado } from "@/lib/types";
 
@@ -49,6 +50,15 @@ export async function GET() {
       try {
         const buffer = fs.readFileSync(caminho);
         const r = await parsePdfNode(buffer);
+        // Mapa consolidado (anual/multi-mês): não conta e é removido da pasta.
+        if (ehPeriodoConsolidado(r.periodoDe, r.periodoAte)) {
+          try {
+            fs.unlinkSync(caminho);
+          } catch {
+            // se não conseguir remover, apenas ignora na listagem
+          }
+          continue;
+        }
         const conf = conferirNomeComPeriodo(nome, r.periodoDe);
         const comp = competenciaDoPeriodo(r.periodoDe);
         rel = {

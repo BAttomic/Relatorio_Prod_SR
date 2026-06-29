@@ -117,6 +117,23 @@ export function competenciaDoPeriodo(periodoDe: string): Competencia | null {
   return { mes: parseInt(m[2], 10), ano: parseInt(m[3], 10) };
 }
 
+/**
+ * Relatório "consolidado" (anual/multi-mês): o período abrange mais de um mês,
+ * ex.: "De: 03/01/2022 - Até: 30/12/2022". Esses mapas somam vários meses (ou o
+ * ano inteiro) e NÃO devem ser contabilizados junto dos relatórios mensais.
+ * Conservador: só retorna true quando AMBAS as datas são legíveis e divergem em
+ * mês ou ano — assim nunca descarta um relatório por falha de leitura.
+ */
+export function ehPeriodoConsolidado(
+  periodoDe: string,
+  periodoAte: string
+): boolean {
+  const de = competenciaDoPeriodo(periodoDe);
+  const ate = competenciaDoPeriodo(periodoAte);
+  if (!de || !ate) return false;
+  return de.mes !== ate.mes || de.ano !== ate.ano;
+}
+
 export interface ResultadoConferenciaNome {
   /** Conseguiu comparar? (false quando faltou dado) */
   comparavel: boolean;

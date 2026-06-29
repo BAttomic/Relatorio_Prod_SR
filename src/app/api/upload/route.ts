@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { getRelatoriosDir } from "@/lib/server/relatoriosDir";
+import { parsePdfNode } from "@/lib/server/parsePdfNode";
+import { ehPeriodoConsolidado } from "@/lib/competencia";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +32,22 @@ export async function POST(req: NextRequest) {
     }
     try {
       const bytes = await arq.arrayBuffer();
-      fs.writeFileSync(path.join(dir, nomeSeguro), Buffer.from(bytes));
+      const buf = Buffer.from(bytes);
+      // Rejeita mapas consolidados (anuais/multi-mês): só relatórios mensais
+      // são aceitos. Se o período não for legível, deixa passar — a tela de
+      // dados sinaliza o problema.
+      try {
+        const r = await parsePdfNode(buf);
+        if (ehPeriodoConsolidado(r.periodoDe, r.periodoAte)) {
+          erros.push(
+            `${nomeSeguro}: relatório consolidado (${r.periodoDe} a ${r.periodoAte}) — apenas mapas mensais são aceitos`
+          );
+          continue;
+        }
+      } catch {
+        // ignora falha de parsing aqui; salva e deixa a conferência adiante
+      }
+      fs.writeFileSync(path.join(dir, nomeSeguro), buf);
       salvos.push(nomeSeguro);
     } catch (e: any) {
       erros.push(`${arq.name}: ${e?.message ?? String(e)}`);
