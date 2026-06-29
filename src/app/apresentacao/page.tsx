@@ -34,6 +34,17 @@ interface Stats {
   slope: number;
   variacaoPeriodo: number;
   paretoCount: number;
+  // indicadores analíticos
+  desvio: number;            // desvio-padrão da produção mensal
+  cv: number;                // coeficiente de variação (desvio / média)
+  mediaMovel: number[];      // média móvel de 3 meses (trailing)
+  forecast: number;          // projeção do próximo mês (regressão linear)
+  mom: number | null;        // variação último mês vs anterior
+  yoy: number | null;        // variação último mês vs mesmo mês do ano anterior
+  momentum: number | null;   // últimos 3 meses vs 3 meses anteriores
+  cagr: number | null;       // taxa de crescimento média por mês
+  acumulado: number[];       // produção acumulada
+  pico: number;              // maior produção mensal
 }
 
 function compDe(mes: number, ano: number) { return `${String(mes).padStart(2, "0")}/${ano}`; }
@@ -88,9 +99,46 @@ function computeStats(meses: MesInfo[], mapa: Record<string, string>): Stats {
     slope = den !== 0 ? num / den : 0;
   }
   const variacaoPeriodo = n >= 2 && totais[0] > 0 ? (totais[n - 1] - totais[0]) / totais[0] : 0;
-  let acum = 0, paretoCount = 0;
-  for (const p of produtos) { acum += p.total; paretoCount++; if (totalGeral > 0 && acum / totalGeral >= 0.8) break; }
-  return { porMes, totalGeral, mediaMensal, melhorMesIdx, totalPorSup, chaves, produtos, slope, variacaoPeriodo, paretoCount };
+  let acumP = 0, paretoCount = 0;
+  for (const p of produtos) { acumP += p.total; paretoCount++; if (totalGeral > 0 && acumP / totalGeral >= 0.8) break; }
+
+  // ── indicadores analíticos ──
+  const desvio = n > 0 ? Math.sqrt(totais.reduce((s, v) => s + (v - mediaMensal) ** 2, 0) / n) : 0;
+  const cv = mediaMensal > 0 ? desvio / mediaMensal : 0;
+  const mediaMovel = totais.map((_, i) => {
+    const ini = Math.max(0, i - 2);
+    const janela = totais.slice(ini, i + 1);
+    return Math.round(janela.reduce((s, v) => s + v, 0) / janela.length);
+  });
+  const xMed = (n - 1) / 2;
+  const intercept = mediaMensal - slope * xMed;
+  const forecast = n >= 2 ? Math.max(0, Math.round(intercept + slope * n)) : (totais[n - 1] ?? 0);
+  const mom = n >= 2 && totais[n - 2] > 0 ? (totais[n - 1] - totais[n - 2]) / totais[n - 2] : null;
+
+  // YoY: mesmo mês do ano anterior (casa por competência, não por posição)
+  let yoy: number | null = null;
+  if (n >= 1) {
+    const ult = porMes[n - 1].info;
+    const ant = porMes.find((p) => p.info.mes === ult.mes && p.info.ano === ult.ano - 1);
+    if (ant && ant.total > 0) yoy = (porMes[n - 1].total - ant.total) / ant.total;
+  }
+
+  // Momentum: média dos últimos 3 meses vs 3 meses anteriores
+  let momentum: number | null = null;
+  if (n >= 6) {
+    const last3 = totais.slice(n - 3).reduce((s, v) => s + v, 0) / 3;
+    const prev3 = totais.slice(n - 6, n - 3).reduce((s, v) => s + v, 0) / 3;
+    if (prev3 > 0) momentum = (last3 - prev3) / prev3;
+  }
+
+  const cagr = n >= 2 && totais[0] > 0 ? Math.pow(totais[n - 1] / totais[0], 1 / (n - 1)) - 1 : null;
+  let run = 0; const acumulado = totais.map((v) => (run += v));
+  const pico = n > 0 ? Math.max(...totais) : 0;
+
+  return {
+    porMes, totalGeral, mediaMensal, melhorMesIdx, totalPorSup, chaves, produtos, slope, variacaoPeriodo, paretoCount,
+    desvio, cv, mediaMovel, forecast, mom, yoy, momentum, cagr, acumulado, pico,
+  };
 }
 
 /** Produção de um mês, filtrada por supervisor ("todos" = total geral). */
@@ -200,8 +248,9 @@ export default function ApresentacaoPage() {
   const slides = useMemo(() => {
     const arr: { id: string; render: () => React.ReactNode }[] = [];
     arr.push({ id: "capa", render: () => <SlideCapa stats={stats} mesesSel={mesesSel} escopo={escopo} setEscopo={setEscopo} totalMeses={mesesDisponiveis.length} /> });
-    arr.push({ id: "kpis", render: () => <SlideKPIs stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
-    if (mesesSel.length >= 2) arr.push({ id: "evolucao", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} corSup={corSup} nomeSup={nomeSup} /> });
+    arr.push({ id: "kpis", render: () => <SlideKPIs stats={stats} /> });
+    if (mesesSel.length >= 2) arr.push({ id: "evolucao", render: () => <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
+    if (mesesSel.length >= 3) arr.push({ id: "diagnostico", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.chaves.length > 0) arr.push({ id: "supervisores", render: () => <SlideSupervisores stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={cmpUnidade} setUnidade={setCmpUnidade} sup={cmpSup} setSup={setCmpSup} a={cmpA} b={cmpB} setA={setCmpA} setB={setCmpB} nomeSup={nomeSup} corSup={corSup} /> });
@@ -374,41 +423,140 @@ function SlideCapa({ stats, mesesSel, escopo, setEscopo, totalMeses }: {
   );
 }
 
-/* ─── Slide: KPIs ─── */
-function SlideKPIs({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel: MesInfo[]; nomeSup: (k: string) => string }) {
-  const melhor = stats.melhorMesIdx >= 0 ? mesesSel[stats.melhorMesIdx] : null;
-  const lider = stats.chaves.find((k) => k !== SEM);
-  const cards = [
-    { rotulo: "Total produzido", valor: formatNumero(stats.totalGeral), sub: "peças", destaque: true },
-    { rotulo: "Média por mês", valor: formatNumero(stats.mediaMensal), sub: "peças/mês" },
-    { rotulo: "Produtos ativos", valor: String(stats.produtos.length), sub: "no período" },
-    { rotulo: "Supervisores", valor: String(stats.chaves.filter((k) => k !== SEM).length), sub: "com produção" },
-    { rotulo: "Melhor mês", valor: melhor ? capitalizar(nomeMes(melhor.mes)) : "—", sub: melhor ? formatNumero(stats.porMes[stats.melhorMesIdx].total) + " peças" : "" },
-    { rotulo: "Concentração 80%", valor: String(stats.paretoCount), sub: `produto${stats.paretoCount !== 1 ? "s" : ""} = 80% do total` },
-  ];
+/* ─── Mini sparkline (tendência recente em miniatura) ─── */
+function Sparkline({ valores, cor = "#599cff", w = 132, h = 34 }: { valores: number[]; cor?: string; w?: number; h?: number }) {
+  const uid = React.useId().replace(/[:]/g, "");
+  if (valores.length < 2) return null;
+  const max = Math.max(...valores), min = Math.min(...valores), r = (max - min) || 1;
+  const pts = valores.map((v, i) => `${(i / (valores.length - 1)) * w},${h - ((v - min) / r) * (h - 6) - 3}`).join(" ");
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: "100%", height: h }} preserveAspectRatio="none">
+      <defs><linearGradient id={`sp${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={cor} stopOpacity={0.35} /><stop offset="100%" stopColor={cor} stopOpacity={0} /></linearGradient></defs>
+      <polygon points={`${pts} ${w},${h} 0,${h}`} fill={`url(#sp${uid})`} />
+      <polyline points={pts} fill="none" stroke={cor} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/* ─── Card de métrica profissional ─── */
+function MetricCard({ rotulo, valor, sub, delta, valorCor, spark, destaque, idx }: {
+  rotulo: string; valor: string; sub?: string; delta?: number | null; valorCor?: string;
+  spark?: React.ReactNode; destaque?: boolean; idx: number;
+}) {
+  return (
+    <div className="aprez-in rounded-2xl p-5 md:p-6 border flex flex-col justify-between"
+      style={{ animationDelay: `${0.08 + idx * 0.05}s`, minHeight: 158, background: destaque ? "linear-gradient(135deg,#1f59e0,#3377f6)" : "var(--aprez-surface)", borderColor: destaque ? "transparent" : "var(--aprez-border)" }}>
+      <div className="flex items-start justify-between gap-2">
+        <div className={`text-xs uppercase tracking-widest ${destaque ? "text-blue-100" : "text-slate-400"}`}>{rotulo}</div>
+        {delta !== undefined && delta !== null && <Delta pct={delta} className="text-sm shrink-0" />}
+      </div>
+      <div className="mt-2">
+        <div className="text-3xl md:text-5xl font-black tabular-nums leading-none" style={{ color: valorCor ?? "#fff" }}>{valor}</div>
+        {sub && <div className={`mt-1.5 text-sm ${destaque ? "text-blue-100" : "text-slate-500"}`}>{sub}</div>}
+      </div>
+      {spark && <div className="mt-3 -mb-1">{spark}</div>}
+    </div>
+  );
+}
+
+function rotuloCV(cv: number) { return cv < 0.1 ? "Muito estável" : cv < 0.2 ? "Estável" : cv < 0.35 ? "Moderada" : "Alta variação"; }
+function corCresc(v: number) { return v >= 0 ? "#34d399" : "#f87171"; }
+const sinalPct = (v: number) => `${v >= 0 ? "+" : ""}${formatPercent(v)}`;
+
+/* ─── Slide: Indicadores (métricas modernas) ─── */
+function SlideKPIs({ stats }: { stats: Stats }) {
+  const totais = stats.porMes.map((p) => p.total);
+  const mmUlt = stats.mediaMovel[stats.mediaMovel.length - 1] ?? 0;
+  const slopeMes = Math.round(stats.slope);
+
+  const cards: React.ReactNode[] = [];
+  let i = 0;
+  cards.push(<MetricCard key="tot" idx={i++} destaque rotulo="Total produzido" valor={formatNumero(stats.totalGeral)} sub={`peças · ${stats.porMes.length} ${stats.porMes.length === 1 ? "mês" : "meses"}`} spark={<Sparkline valores={totais} cor="#bcd9ff" />} />);
+  cards.push(<MetricCard key="med" idx={i++} rotulo="Média mensal" valor={formatNumero(stats.mediaMensal)} sub="peças/mês" />);
+  cards.push(<MetricCard key="mm" idx={i++} rotulo="Média móvel 3m" valor={formatNumero(mmUlt)} sub="tendência recente" spark={<Sparkline valores={stats.mediaMovel} cor="#e2e8f0" />} />);
+  cards.push(<MetricCard key="proj" idx={i++} rotulo="Projeção próx. mês" valor={formatNumero(stats.forecast)} valorCor="#34d399" sub="regressão linear" />);
+  cards.push(<MetricCard key="tend" idx={i++} rotulo="Tendência" valor={`${slopeMes >= 0 ? "+" : ""}${formatNumero(slopeMes)}`} valorCor={corCresc(stats.slope)} sub="peças/mês" />);
+  if (stats.momentum !== null) cards.push(<MetricCard key="mom" idx={i++} rotulo="Momentum" valor={sinalPct(stats.momentum)} valorCor={corCresc(stats.momentum)} sub="últ. 3m vs 3m ant." />);
+  if (stats.mom !== null) cards.push(<MetricCard key="moM" idx={i++} rotulo="Var. mês (MoM)" valor={sinalPct(stats.mom)} valorCor={corCresc(stats.mom)} sub="vs mês anterior" />);
+  if (stats.yoy !== null) cards.push(<MetricCard key="yoy" idx={i++} rotulo="Var. ano (YoY)" valor={sinalPct(stats.yoy)} valorCor={corCresc(stats.yoy)} sub="vs ano anterior" />);
+  cards.push(<MetricCard key="cv" idx={i++} rotulo="Consistência" valor={rotuloCV(stats.cv)} valorCor={stats.cv < 0.2 ? "#34d399" : stats.cv < 0.35 ? "#fbbf24" : "#f87171"} sub={`CV ${formatPercent(stats.cv)} · σ ${formatNumero(Math.round(stats.desvio))}`} />);
+  cards.push(<MetricCard key="par" idx={i++} rotulo="Concentração (Pareto)" valor={String(stats.paretoCount)} sub={`produto${stats.paretoCount !== 1 ? "s" : ""} = 80% do total`} />);
+
   return (
     <div>
-      <Kicker>Visão geral</Kicker>
-      <Titulo>Indicadores-chave</Titulo>
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
-        {cards.map((c, i) => (
-          <div key={c.rotulo} className="aprez-in rounded-2xl p-6 md:p-7 border"
-            style={{
-              animationDelay: `${0.1 + i * 0.07}s`,
-              background: c.destaque ? "linear-gradient(135deg,#1f59e0,#3377f6)" : "var(--aprez-surface)",
-              borderColor: c.destaque ? "transparent" : "var(--aprez-border)",
-            }}>
-            <div className={`text-xs md:text-sm uppercase tracking-widest mb-3 ${c.destaque ? "text-blue-100" : "text-slate-400"}`}>{c.rotulo}</div>
-            <div className="text-4xl md:text-6xl font-black tabular-nums text-white leading-none">{c.valor}</div>
-            {c.sub && <div className={`mt-2 text-sm ${c.destaque ? "text-blue-100" : "text-slate-500"}`}>{c.sub}</div>}
-          </div>
-        ))}
-      </div>
-      {lider && (
-        <div className="mt-6 text-slate-400 text-lg aprez-in-fade" style={{ animationDelay: "0.6s" }}>
-          <strong className="text-white">{nomeSup(lider)}</strong> liderou com {formatPercent((stats.totalPorSup.get(lider) ?? 0) / Math.max(stats.totalGeral, 1))} da produção.
+      <Kicker>Visão geral · indicadores</Kicker>
+      <Titulo>Indicadores de desempenho</Titulo>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{cards}</div>
+    </div>
+  );
+}
+
+/* ─── Medidor semicircular ─── */
+function Gauge({ frac, cor, centro }: { frac: number; cor: string; centro: string }) {
+  const grown = useGrow();
+  const r = 56, circ = Math.PI * r;
+  const f = Math.max(0, Math.min(1, frac));
+  return (
+    <svg viewBox="0 0 150 96" style={{ width: 210, height: 134 }}>
+      <path d="M19 80 A56 56 0 0 1 131 80" fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={13} strokeLinecap="round" />
+      <path d="M19 80 A56 56 0 0 1 131 80" fill="none" stroke={cor} strokeWidth={13} strokeLinecap="round"
+        strokeDasharray={`${(grown ? f : 0) * circ} ${circ}`} className="aprez-grow" />
+      <text x={75} y={64} textAnchor="middle" fontSize={15} fontWeight={800} fill="#fff">{centro}</text>
+      <text x={75} y={82} textAnchor="middle" fontSize={9} fill="#64748b" fontWeight={600} letterSpacing={1}>CONSISTÊNCIA</text>
+    </svg>
+  );
+}
+
+const INS_COR: Record<string, string> = { verde: "#34d399", vermelho: "#f87171", amarelo: "#fbbf24", azul: "#599cff", roxo: "#a78bfa" };
+
+/* ─── Slide: Diagnóstico (leitura analítica) ─── */
+function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel: MesInfo[]; nomeSup: (k: string) => string }) {
+  const slopeMes = Math.round(stats.slope);
+  const melhor = stats.melhorMesIdx >= 0 ? mesesSel[stats.melhorMesIdx] : null;
+  const lider = stats.chaves.find((k) => k !== SEM);
+  const ins: { cor: string; texto: React.ReactNode }[] = [];
+
+  ins.push({ cor: stats.slope >= 0 ? "verde" : "vermelho", texto: <>Produção em tendência {stats.slope >= 0 ? "de alta" : "de queda"} (<b className="text-white">{slopeMes >= 0 ? "+" : ""}{formatNumero(slopeMes)}</b>/mês). Projeção de <b className="text-white">{formatNumero(stats.forecast)}</b> peças no próximo mês.</> });
+  if (stats.momentum !== null) ins.push({ cor: stats.momentum >= 0 ? "verde" : "vermelho", texto: <>Momentum {stats.momentum >= 0 ? "positivo" : "negativo"}: últimos 3 meses <b className="text-white">{sinalPct(stats.momentum)}</b> vs o trimestre anterior.</> });
+  if (stats.mom !== null) ins.push({ cor: stats.mom >= 0 ? "verde" : "vermelho", texto: <>No último mês, a produção {stats.mom >= 0 ? "subiu" : "caiu"} <b className="text-white">{formatPercent(Math.abs(stats.mom))}</b> ante o anterior.</> });
+  if (stats.yoy !== null) ins.push({ cor: stats.yoy >= 0 ? "verde" : "vermelho", texto: <>Comparação anual (YoY): <b className="text-white">{sinalPct(stats.yoy)}</b> frente ao mesmo mês do ano passado.</> });
+  ins.push({ cor: "amarelo", texto: <>Consistência <b className="text-white">{rotuloCV(stats.cv)}</b> — CV de {formatPercent(stats.cv)} (desvio de {formatNumero(Math.round(stats.desvio))} peças/mês).</> });
+  ins.push({ cor: "azul", texto: <>Concentração: <b className="text-white">{stats.paretoCount}</b> produto{stats.paretoCount !== 1 ? "s" : ""} respondem por 80% do volume (Pareto).</> });
+  if (melhor) ins.push({ cor: "roxo", texto: <>Pico de produção em <b className="text-white">{capitalizar(nomeMes(melhor.mes))}</b>: <b className="text-white">{formatNumero(stats.pico)}</b> peças.</> });
+  if (lider) ins.push({ cor: "azul", texto: <><b className="text-white">{nomeSup(lider)}</b> concentra {formatPercent((stats.totalPorSup.get(lider) ?? 0) / Math.max(stats.totalGeral, 1))} da produção.</> });
+
+  const consistencia = Math.max(0, 1 - stats.cv);
+  const corCV = stats.cv < 0.2 ? "#34d399" : stats.cv < 0.35 ? "#fbbf24" : "#f87171";
+
+  return (
+    <div>
+      <Kicker>Leitura analítica</Kicker>
+      <Titulo>Diagnóstico do período</Titulo>
+      <div className="grid lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 grid sm:grid-cols-2 gap-3">
+          {ins.map((x, i) => (
+            <div key={i} className="aprez-in rounded-xl border-l-4 pr-4 pl-4 py-3.5 text-[15px] leading-relaxed text-slate-300"
+              style={{ animationDelay: `${0.08 + i * 0.06}s`, borderColor: INS_COR[x.cor], background: "var(--aprez-surface)" }}>
+              {x.texto}
+            </div>
+          ))}
         </div>
-      )}
+        <div className="rounded-2xl border p-6 flex flex-col items-center justify-center gap-5 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
+          <Gauge frac={consistencia} cor={corCV} centro={rotuloCV(stats.cv)} />
+          <div className="grid grid-cols-2 gap-4 w-full text-center">
+            <div>
+              <div className="text-xs uppercase tracking-widest text-slate-400 mb-1">Projeção</div>
+              <div className="text-2xl font-black text-emerald-400 tabular-nums">{formatNumero(stats.forecast)}</div>
+            </div>
+            <div>
+              <div className="text-xs uppercase tracking-widest text-slate-400 mb-1">Momentum</div>
+              <div className="text-2xl font-black tabular-nums" style={{ color: stats.momentum !== null ? corCresc(stats.momentum) : "#94a3b8" }}>
+                {stats.momentum !== null ? sinalPct(stats.momentum) : "—"}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -483,31 +631,100 @@ function LegendaSup({ chaves, nomeSup, corSup, totalPorSup }: {
   );
 }
 
-/* ─── Slide: Evolução (empilhada por supervisor) ─── */
-function SlideEvolucao({ stats, anosMultiplos, corSup, nomeSup }: {
-  stats: Stats; anosMultiplos: boolean; corSup: (k: string) => string; nomeSup: (k: string) => string;
-}) {
+/* ─── Slide: Evolução (gráfico combinado profissional) ─── */
+function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: boolean }) {
   const grown = useGrow();
-  const n = stats.porMes.length;
+  const uid = React.useId().replace(/[:]/g, "");
+  const totais = stats.porMes.map((p) => p.total);
+  const n = totais.length;
+  const temForecast = n >= 3;
   const rotulos = stats.porMes.map((pm) => `${nomeMesAbrev(pm.info.mes)}${anosMultiplos ? "/" + String(pm.info.ano).slice(-2) : ""}`);
-  const segmentos = stats.chaves.map((k) => ({ key: k, color: corSup(k), valores: stats.porMes.map((pm) => pm.porSup.get(k) ?? 0) }));
-  const max = Math.max(1, ...stats.porMes.map((pm) => pm.total));
+
+  const slots = n + (temForecast ? 1 : 0);
+  const W = Math.max(900, slots * 96), H = 460, PL = 76, PR = 28, PT = 34, PB = 44;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const maxVal = Math.max(stats.pico, stats.forecast, ...stats.mediaMovel, 1) * 1.12;
+  const slot = cW / slots, barW = Math.min(slot * 0.5, 64);
+  const cx = (i: number) => PL + i * slot + slot / 2;
+  const cy = (v: number) => PT + cH * (1 - v / maxVal);
+  const maxI = totais.indexOf(stats.pico);
+
+  const bandaTop = cy(stats.mediaMensal + stats.desvio);
+  const bandaBot = cy(Math.max(0, stats.mediaMensal - stats.desvio));
+  const mmPts = stats.mediaMovel.map((v, i) => `${cx(i)},${cy(v)}`).join(" ");
+  const xMed = (n - 1) / 2;
+  const intercept = stats.mediaMensal - stats.slope * xMed;
+  const trendY = (i: number) => cy(Math.max(0, intercept + stats.slope * i));
+  const trendPts = Array.from({ length: slots }, (_, i) => `${cx(i)},${trendY(i)}`).join(" ");
+  const lineLen = 5000;
 
   return (
     <div>
-      <Kicker>Linha do tempo</Kicker>
-      <Titulo>Evolução da produção</Titulo>
-      <p className="text-slate-400 -mt-4 mb-4 text-sm">Cada barra é o total do mês, empilhado pela contribuição de cada supervisor.</p>
+      <Kicker>Linha do tempo · análise</Kicker>
+      <Titulo>Evolução e tendência</Titulo>
+      <p className="text-slate-400 -mt-4 mb-4 text-sm">Produção mensal com média móvel de 3 meses, linha de tendência, projeção do próximo mês e banda de controle (média ± desvio).</p>
+
       <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.1s" }}>
-        <BarrasEmpilhadas rotulos={rotulos} segmentos={segmentos} max={max} grown={grown} height={420} large media={stats.mediaMensal} />
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+          <defs>
+            <linearGradient id={`bg${uid}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#599cff" /><stop offset="100%" stopColor="#1f59e0" /></linearGradient>
+            <clipPath id={`clip${uid}`}><rect className="aprez-grow" x={PL - 4} y={grown ? PT : PT + cH} width={cW + 8} height={grown ? cH : 0} /></clipPath>
+          </defs>
+
+          {[0, 0.25, 0.5, 0.75, 1].map((p) => {
+            const y = PT + cH * (1 - p);
+            return <g key={p}>
+              <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
+              <text x={PL - 10} y={y + 5} textAnchor="end" fontSize={13} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(maxVal * p))}</text>
+            </g>;
+          })}
+
+          {/* banda de controle (média ± desvio) */}
+          {stats.desvio > 0 && <rect x={PL} y={bandaTop} width={cW} height={Math.max(0, bandaBot - bandaTop)} fill="#fbbf24" opacity={grown ? 0.08 : 0} style={{ transition: "opacity .6s .6s" }} />}
+
+          {/* barras */}
+          <g clipPath={`url(#clip${uid})`}>
+            {totais.map((v, i) => {
+              const h = (v / maxVal) * cH;
+              return <rect key={i} x={cx(i) - barW / 2} y={PT + cH - h} width={barW} height={h} rx={5} fill={i === maxI ? "#fbbf24" : `url(#bg${uid})`} />;
+            })}
+            {/* barra-projeção (contorno) */}
+            {temForecast && <rect x={cx(n) - barW / 2} y={cy(stats.forecast)} width={barW} height={(stats.forecast / maxVal) * cH} rx={5} fill="#34d399" opacity={0.18} stroke="#34d399" strokeWidth={1.5} strokeDasharray="4,3" />}
+          </g>
+
+          {/* média (linha pontilhada) */}
+          <line x1={PL} y1={cy(stats.mediaMensal)} x2={W - PR} y2={cy(stats.mediaMensal)} stroke="#fbbf24" strokeWidth={1.5} strokeDasharray="2,4" opacity={grown ? 0.6 : 0} style={{ transition: "opacity .6s .7s" }} />
+
+          {/* tendência */}
+          {n >= 2 && <polyline points={trendPts} fill="none" stroke={stats.slope >= 0 ? "#34d399" : "#f87171"} strokeWidth={2.5} strokeDasharray="8,5" strokeLinecap="round" className="aprez-grow" style={{ strokeDasharray: lineLen, strokeDashoffset: grown ? 0 : lineLen }} />}
+
+          {/* média móvel 3m */}
+          {n >= 3 && <polyline points={mmPts} fill="none" stroke="#e2e8f0" strokeWidth={3.5} strokeLinejoin="round" strokeLinecap="round" className="aprez-grow" style={{ strokeDasharray: lineLen, strokeDashoffset: grown ? 0 : lineLen }} />}
+          {n >= 3 && stats.mediaMovel.map((v, i) => <circle key={i} cx={cx(i)} cy={cy(v)} r={4.5} fill="#070b16" stroke="#e2e8f0" strokeWidth={2.5} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .8s" }} />)}
+
+          {/* projeção: marcador + rótulo */}
+          {temForecast && <g opacity={grown ? 1 : 0} style={{ transition: "opacity .5s 1s" }}>
+            <circle cx={cx(n)} cy={cy(stats.forecast)} r={6} fill="#070b16" stroke="#34d399" strokeWidth={3} />
+            <text x={cx(n)} y={cy(stats.forecast) - 14} textAnchor="middle" fontSize={14} fontWeight={700} fill="#34d399">{fmtK(stats.forecast)}</text>
+          </g>}
+
+          {/* rótulos do eixo X + valores das barras */}
+          {totais.map((v, i) => <g key={i}>
+            <text x={cx(i)} y={cy(v) - 10} textAnchor="middle" fontSize={13} fontWeight={700} fill={i === maxI ? "#fbbf24" : "#94a3b8"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(v)}</text>
+            <text x={cx(i)} y={PT + cH + 26} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{rotulos[i]}</text>
+          </g>)}
+          {temForecast && <text x={cx(n)} y={PT + cH + 26} textAnchor="middle" fontSize={13} fill="#34d399" fontWeight={700}>proj.</text>}
+          <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="rgba(255,255,255,0.16)" />
+        </svg>
       </div>
-      <div className="mt-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 aprez-in-fade" style={{ animationDelay: "0.5s" }}>
-        <LegendaSup chaves={stats.chaves} nomeSup={nomeSup} corSup={corSup} totalPorSup={stats.totalPorSup} />
-        <div className="flex flex-wrap gap-x-8 gap-y-1 text-base text-slate-300 shrink-0">
-          <span className="flex items-center gap-2"><span className="inline-block w-6 border-t-2 border-dashed border-amber-400" /> Média: <strong className="text-white">{formatNumero(stats.mediaMensal)}</strong>/mês</span>
-          {n >= 3 && <span>Tendência: <strong className={stats.slope >= 0 ? "text-emerald-400" : "text-rose-400"}>{stats.slope >= 0 ? "↗ crescente" : "↘ decrescente"}</strong></span>}
-          <span>Variação: <Delta pct={stats.variacaoPeriodo} /></span>
-        </div>
+
+      {/* legenda + leitura */}
+      <div className="mt-5 flex flex-wrap items-center gap-x-7 gap-y-2 text-sm aprez-in-fade" style={{ animationDelay: "0.5s" }}>
+        <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-4 h-3 rounded-sm" style={{ background: "#599cff" }} /> Produção</span>
+        <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-6 border-t-[3px] border-slate-200" /> Média móvel 3m</span>
+        <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-6 border-t-2 border-dashed" style={{ borderColor: stats.slope >= 0 ? "#34d399" : "#f87171" }} /> Tendência</span>
+        {temForecast && <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-3 h-3 rounded-full border-2 border-emerald-400" /> Projeção: <strong className="text-white">{formatNumero(stats.forecast)}</strong></span>}
+        <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-4 h-3 rounded-sm bg-amber-400/20 border border-amber-400/40" /> Média ± desvio</span>
       </div>
     </div>
   );
