@@ -524,9 +524,8 @@ function SeletorGrid({ titulo, cor, sel, setSel, meses }: {
   const idxAno = anos.indexOf(ano);
   const mesesTri = (tri: number) => [tri * 3 - 2, tri * 3 - 1, tri * 3].map(compDe2).filter((c) => dispo.has(c));
   const toggleMes = (mes: number) => { const c = compDe2(mes); if (!dispo.has(c)) return; const n = new Set(sel); n.has(c) ? n.delete(c) : n.add(c); setSel(n); };
-  // Clicar no trimestre seleciona SÓ aquele trimestre do ano exibido (limpa o resto);
-  // clicar de novo quando já é exatamente esse trimestre, limpa a seleção.
-  const toggleTri = (tri: number) => { const ms = mesesTri(tri); if (!ms.length) return; const jaExato = sel.size === ms.length && ms.every((c) => sel.has(c)); setSel(jaExato ? new Set() : new Set(ms)); };
+  // Clicar no trimestre ativa/desativa os meses daquele trimestre do ano exibido (aditivo).
+  const toggleTri = (tri: number) => { const ms = mesesTri(tri); if (!ms.length) return; const n = new Set(sel); const todos = ms.every((c) => n.has(c)); ms.forEach((c) => todos ? n.delete(c) : n.add(c)); setSel(n); };
 
   return (
     <div className="rounded-2xl border p-4" style={{ background: "var(--aprez-surface)", borderColor: cor + "66" }}>
@@ -944,21 +943,38 @@ function DetalheFamiliaCmp({ fa, fb, nome, mesesA, mesesB }: { fa?: Familia; fb?
   const totA = fa?.total ?? 0, totB = fb?.total ?? 0;
   const d = totA > 0 && totB > 0 ? (totB - totA) / totA : null;
 
-  // alinha a produção mensal de A e B pelo mês-calendário (chave ano-mes)
-  const mapA = new Map<string, number>(); mesesA.forEach((m, i) => mapA.set(`${m.ano}-${m.mes}`, fa?.porMes[i] ?? 0));
-  const mapB = new Map<string, number>(); mesesB.forEach((m, i) => mapB.set(`${m.ano}-${m.mes}`, fb?.porMes[i] ?? 0));
-  let comps = Array.from(new Set([...mesesA, ...mesesB].map((m) => `${m.ano}-${m.mes}`)));
-  comps.sort((x, y) => { const [ax, am] = x.split("-").map(Number); const [bx, bm] = y.split("-").map(Number); return ax * 100 + am - (bx * 100 + bm); });
-  const anos = new Set([...mesesA, ...mesesB].map((m) => m.ano)).size > 1;
-  // agrupa se houver muitos meses (≤12 grupos) p/ as barras A/B não espremerem
-  const bk = comps.length <= 12 ? 1 : Math.ceil(comps.length / 12);
+  const anosDif = new Set([...mesesA, ...mesesB].map((m) => m.ano)).size > 1;
+  // "alinhado": A e B cobrem os mesmos meses na mesma ordem (ex.: Jan–Dez/24 vs Jan–Dez/25).
+  // Nesse caso comparamos posição a posição (Jan de A vs Jan de B) — mesmo sendo anos
+  // diferentes, as barras caem no MESMO slot. Caso contrário, alinha pelo mês-calendário.
+  const alinhado = mesesA.length > 0 && mesesA.length === mesesB.length
+    && mesesA.every((m, i) => m.mes === mesesB[i].mes);
   const rotulos: string[] = [], serieA: number[] = [], serieB: number[] = [];
-  for (let i = 0; i < comps.length; i += bk) {
-    const grupo = comps.slice(i, i + bk);
-    serieA.push(grupo.reduce((s, c) => s + (mapA.get(c) ?? 0), 0));
-    serieB.push(grupo.reduce((s, c) => s + (mapB.get(c) ?? 0), 0));
-    const lbl = (c: string) => { const [ano, mes] = c.split("-").map(Number); return `${nomeMesAbrev(mes)}${anos ? "/" + String(ano).slice(-2) : ""}`; };
-    rotulos.push(bk === 1 ? lbl(grupo[0]) : `${lbl(grupo[0])}–${lbl(grupo[grupo.length - 1])}`);
+  let bk = 1;
+  if (alinhado) {
+    const n = mesesA.length;
+    bk = n <= 12 ? 1 : Math.ceil(n / 12);
+    for (let i = 0; i < n; i += bk) {
+      let sa = 0, sb = 0;
+      for (let j = i; j < Math.min(i + bk, n); j++) { sa += fa?.porMes[j] ?? 0; sb += fb?.porMes[j] ?? 0; }
+      serieA.push(sa); serieB.push(sb);
+      const lbl = (j: number) => nomeMesAbrev(mesesA[j].mes); // ano vai na legenda (A·… / B·…)
+      rotulos.push(bk === 1 ? lbl(i) : `${lbl(i)}–${lbl(Math.min(i + bk - 1, n - 1))}`);
+    }
+  } else {
+    // tamanhos/meses diferentes → alinha pelo mês-calendário (chave ano-mes)
+    const mapA = new Map<string, number>(); mesesA.forEach((m, i) => mapA.set(`${m.ano}-${m.mes}`, fa?.porMes[i] ?? 0));
+    const mapB = new Map<string, number>(); mesesB.forEach((m, i) => mapB.set(`${m.ano}-${m.mes}`, fb?.porMes[i] ?? 0));
+    const comps = Array.from(new Set([...mesesA, ...mesesB].map((m) => `${m.ano}-${m.mes}`)));
+    comps.sort((x, y) => { const [ax, am] = x.split("-").map(Number); const [bx, bm] = y.split("-").map(Number); return ax * 100 + am - (bx * 100 + bm); });
+    bk = comps.length <= 12 ? 1 : Math.ceil(comps.length / 12);
+    for (let i = 0; i < comps.length; i += bk) {
+      const grupo = comps.slice(i, i + bk);
+      serieA.push(grupo.reduce((s, c) => s + (mapA.get(c) ?? 0), 0));
+      serieB.push(grupo.reduce((s, c) => s + (mapB.get(c) ?? 0), 0));
+      const lbl = (c: string) => { const [ano, mes] = c.split("-").map(Number); return `${nomeMesAbrev(mes)}${anosDif ? "/" + String(ano).slice(-2) : ""}`; };
+      rotulos.push(bk === 1 ? lbl(grupo[0]) : `${lbl(grupo[0])}–${lbl(grupo[grupo.length - 1])}`);
+    }
   }
 
   // variações: união por código, A vs B
