@@ -15,9 +15,8 @@ import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia"
 import type { RelatorioImportado, Supervisor } from "@/lib/types";
 
 const SEM = "__sem__";
-const PALETA = ["#599cff", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#22d3ee", "#fb923c", "#4ade80", "#e879f9", "#38bdf8"];
 
-type Unidade = "mes" | "semestre" | "ano";
+type Unidade = "mes" | "bimestre" | "trimestre" | "semestre" | "ano";
 interface Periodo { key: string; label: string; curto: string; meses: MesInfo[]; }
 
 interface MesInfo { comp: string; mes: number; ano: number; rel: RelatorioImportado; }
@@ -191,6 +190,18 @@ function buildPeriodos(meses: MesInfo[], unidade: Unidade): Periodo[] {
       label = `${capitalizar(nomeMes(mi.mes))} / ${mi.ano}`;
       curto = `${nomeMesAbrev(mi.mes)}/${String(mi.ano).slice(-2)}`;
       ordem = mi.ano * 100 + mi.mes;
+    } else if (unidade === "bimestre") {
+      const bi = Math.ceil(mi.mes / 2);
+      key = `${mi.ano}-B${bi}`;
+      label = `${bi}º bimestre / ${mi.ano}`;
+      curto = `${bi}ºbim ${String(mi.ano).slice(-2)}`;
+      ordem = mi.ano * 10 + bi;
+    } else if (unidade === "trimestre") {
+      const tri = Math.ceil(mi.mes / 3);
+      key = `${mi.ano}-T${tri}`;
+      label = `${tri}º trimestre / ${mi.ano}`;
+      curto = `${tri}ºtri ${String(mi.ano).slice(-2)}`;
+      ordem = mi.ano * 10 + tri;
     } else if (unidade === "semestre") {
       const sem = mi.mes <= 6 ? 1 : 2;
       key = `${mi.ano}-S${sem}`;
@@ -268,14 +279,7 @@ export default function ApresentacaoPage() {
   const [cmpSup, setCmpSup] = useState<string>("todos");
   const [cmpA, setCmpA] = useState<string>("");
   const [cmpB, setCmpB] = useState<string>("");
-  const [produtosCmp, setProdutosCmp] = useState<Set<string>>(new Set());
-  const [supsCmp, setSupsCmp] = useState<Set<string>>(new Set());
   const [familiaSel, setFamiliaSel] = useState<string>("");
-  useEffect(() => {
-    // sincroniza seleção de produtos/sup com o escopo atual
-    setProdutosCmp(new Set(stats.produtos.slice(0, 3).map((p) => p.cod)));
-    setSupsCmp(new Set(stats.chaves.filter((k) => k !== SEM).slice(0, 5)));
-  }, [stats.produtos, stats.chaves]);
 
   // ── deck ──
   const slides = useMemo(() => {
@@ -286,13 +290,11 @@ export default function ApresentacaoPage() {
     if (mesesSel.length >= 3) arr.push({ id: "diagnostico", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
     if (stats.produtos.length > 0) arr.push({ id: "ranking", render: () => <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "familia", render: () => <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
-    if (stats.chaves.length > 0) arr.push({ id: "supervisores", render: () => <SlideSupervisores stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
+    if (stats.chaves.length > 0) arr.push({ id: "supervisores", render: () => <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
     if (mesesDisponiveis.length >= 2) arr.push({ id: "cmp-periodo", render: () => <SlideCmpPeriodo meses={mesesDisponiveis} mapa={mapa} supervisores={supervisores} unidade={cmpUnidade} setUnidade={setCmpUnidade} sup={cmpSup} setSup={setCmpSup} a={cmpA} b={cmpB} setA={setCmpA} setB={setCmpB} nomeSup={nomeSup} corSup={corSup} /> });
-    if (stats.produtos.length >= 2) arr.push({ id: "cmp-produto", render: () => <SlideCmpProduto stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={produtosCmp} setSel={setProdutosCmp} /> });
-    if (stats.chaves.filter((k) => k !== SEM).length >= 2) arr.push({ id: "cmp-sup", render: () => <SlideCmpSupervisor stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={supsCmp} setSel={setSupsCmp} nomeSup={nomeSup} corSup={corSup} /> });
     arr.push({ id: "fim", render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
     return arr;
-  }, [stats, mesesSel, mesesDisponiveis, escopo, anosMultiplos, nomeSup, corSup, mapa, supervisores, cmpUnidade, cmpSup, cmpA, cmpB, produtosCmp, supsCmp, familiaSel]);
+  }, [stats, mesesSel, mesesDisponiveis, escopo, anosMultiplos, nomeSup, corSup, mapa, supervisores, cmpUnidade, cmpSup, cmpA, cmpB, familiaSel]);
 
   const [idx, setIdx] = useState(0);
   const [auto, setAuto] = useState(false);
@@ -525,18 +527,17 @@ function SlideKPIs({ stats }: { stats: Stats }) {
   );
 }
 
-/* ─── Medidor semicircular ─── */
-function Gauge({ frac, cor, centro }: { frac: number; cor: string; centro: string }) {
+/* ─── Medidor semicircular (só o arco; rótulo vai por fora) ─── */
+function Gauge({ frac, cor }: { frac: number; cor: string }) {
   const grown = useGrow();
   const r = 56, circ = Math.PI * r;
   const f = Math.max(0, Math.min(1, frac));
   return (
-    <svg viewBox="0 0 150 96" style={{ width: 210, height: 134 }}>
-      <path d="M19 80 A56 56 0 0 1 131 80" fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={13} strokeLinecap="round" />
-      <path d="M19 80 A56 56 0 0 1 131 80" fill="none" stroke={cor} strokeWidth={13} strokeLinecap="round"
+    <svg viewBox="0 0 150 82" style={{ width: 200, height: 110 }}>
+      <path d="M19 78 A56 56 0 0 1 131 78" fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={13} strokeLinecap="round" />
+      <path d="M19 78 A56 56 0 0 1 131 78" fill="none" stroke={cor} strokeWidth={13} strokeLinecap="round"
         strokeDasharray={`${(grown ? f : 0) * circ} ${circ}`} className="aprez-grow" />
-      <text x={75} y={64} textAnchor="middle" fontSize={15} fontWeight={800} fill="#fff">{centro}</text>
-      <text x={75} y={82} textAnchor="middle" fontSize={9} fill="#64748b" fontWeight={600} letterSpacing={1}>CONSISTÊNCIA</text>
+      <text x={75} y={72} textAnchor="middle" fontSize={20} fontWeight={800} fill="#fff">{Math.round(f * 100)}<tspan fontSize={11} fill="#64748b">%</tspan></text>
     </svg>
   );
 }
@@ -575,9 +576,13 @@ function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel
             </div>
           ))}
         </div>
-        <div className="rounded-2xl border p-6 flex flex-col items-center justify-center gap-5 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
-          <Gauge frac={consistencia} cor={corCV} centro={rotuloCV(stats.cv)} />
-          <div className="grid grid-cols-2 gap-4 w-full text-center">
+        <div className="rounded-2xl border p-6 flex flex-col items-center justify-center gap-4 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.2s" }}>
+          <Gauge frac={consistencia} cor={corCV} />
+          <div className="text-center -mt-1">
+            <div className="text-xl font-black" style={{ color: corCV }}>{rotuloCV(stats.cv)}</div>
+            <div className="text-xs uppercase tracking-widest text-slate-500 mt-0.5">Consistência · CV {formatPercent(stats.cv)}</div>
+          </div>
+          <div className="grid grid-cols-2 gap-4 w-full text-center pt-1 border-t" style={{ borderColor: "var(--aprez-border)" }}>
             <div>
               <div className="text-xs uppercase tracking-widest text-slate-400 mb-1">Projeção</div>
               <div className="text-2xl font-black text-emerald-400 tabular-nums">{formatNumero(stats.forecast)}</div>
@@ -677,18 +682,28 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
   const slots = n + (temForecast ? 1 : 0);
   const W = Math.max(900, slots * 96), H = 460, PL = 76, PR = 28, PT = 34, PB = 44;
   const cW = W - PL - PR, cH = H - PT - PB;
-  const maxVal = Math.max(stats.pico, stats.forecast, ...stats.mediaMovel, 1) * 1.12;
+  // eixo dinâmico: amplia a escala para diferenças pequenas ficarem visíveis
+  const valoresGraf = [...totais, ...stats.mediaMovel, ...(temForecast ? [stats.forecast] : [])];
+  const vMax = Math.max(...valoresGraf, 1);
+  const vMin = Math.min(...valoresGraf);
+  const faixa = (vMax - vMin) || vMax || 1;
+  const domMin = Math.max(0, Math.round(vMin - faixa * 0.4));
+  const domMax = vMax + faixa * 0.18;
+  const span = (domMax - domMin) || 1;
+  const eixoAmpliado = domMin > 0;
+  const clampDom = (v: number) => Math.max(domMin, Math.min(domMax, v));
   const slot = cW / slots, barW = Math.min(slot * 0.5, 64);
   const cx = (i: number) => PL + i * slot + slot / 2;
-  const cy = (v: number) => PT + cH * (1 - v / maxVal);
+  const cy = (v: number) => PT + cH * (1 - (clampDom(v) - domMin) / span);
+  const barH = (v: number) => Math.max(0, (PT + cH) - cy(v));
   const maxI = totais.indexOf(stats.pico);
 
   const bandaTop = cy(stats.mediaMensal + stats.desvio);
-  const bandaBot = cy(Math.max(0, stats.mediaMensal - stats.desvio));
+  const bandaBot = cy(stats.mediaMensal - stats.desvio);
   const mmPts = stats.mediaMovel.map((v, i) => `${cx(i)},${cy(v)}`).join(" ");
   const xMed = (n - 1) / 2;
   const intercept = stats.mediaMensal - stats.slope * xMed;
-  const trendY = (i: number) => cy(Math.max(0, intercept + stats.slope * i));
+  const trendY = (i: number) => cy(intercept + stats.slope * i);
   const trendPts = Array.from({ length: slots }, (_, i) => `${cx(i)},${trendY(i)}`).join(" ");
   const lineLen = 5000;
 
@@ -709,7 +724,7 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
             const y = PT + cH * (1 - p);
             return <g key={p}>
               <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="rgba(255,255,255,0.07)" strokeWidth={1} />
-              <text x={PL - 10} y={y + 5} textAnchor="end" fontSize={13} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(maxVal * p))}</text>
+              <text x={PL - 10} y={y + 5} textAnchor="end" fontSize={13} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(domMin + span * p))}</text>
             </g>;
           })}
 
@@ -718,12 +733,11 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
 
           {/* barras */}
           <g clipPath={`url(#clip${uid})`}>
-            {totais.map((v, i) => {
-              const h = (v / maxVal) * cH;
-              return <rect key={i} x={cx(i) - barW / 2} y={PT + cH - h} width={barW} height={h} rx={5} fill={i === maxI ? "#fbbf24" : `url(#bg${uid})`} />;
-            })}
+            {totais.map((v, i) => (
+              <rect key={i} x={cx(i) - barW / 2} y={cy(v)} width={barW} height={barH(v)} rx={5} fill={i === maxI ? "#fbbf24" : `url(#bg${uid})`} />
+            ))}
             {/* barra-projeção (contorno) */}
-            {temForecast && <rect x={cx(n) - barW / 2} y={cy(stats.forecast)} width={barW} height={(stats.forecast / maxVal) * cH} rx={5} fill="#34d399" opacity={0.18} stroke="#34d399" strokeWidth={1.5} strokeDasharray="4,3" />}
+            {temForecast && <rect x={cx(n) - barW / 2} y={cy(stats.forecast)} width={barW} height={barH(stats.forecast)} rx={5} fill="#34d399" opacity={0.18} stroke="#34d399" strokeWidth={1.5} strokeDasharray="4,3" />}
           </g>
 
           {/* média (linha pontilhada) */}
@@ -759,6 +773,7 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
         <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-6 border-t-2 border-dashed" style={{ borderColor: stats.slope >= 0 ? "#34d399" : "#f87171" }} /> Tendência</span>
         {temForecast && <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-3 h-3 rounded-full border-2 border-emerald-400" /> Projeção: <strong className="text-white">{formatNumero(stats.forecast)}</strong></span>}
         <span className="flex items-center gap-2 text-slate-300"><span className="inline-block w-4 h-3 rounded-sm bg-amber-400/20 border border-amber-400/40" /> Média ± desvio</span>
+        {eixoAmpliado && <span className="text-slate-500 italic">· eixo ampliado ({fmtK(domMin)}–{fmtK(Math.round(domMax))}) p/ destacar diferenças</span>}
       </div>
     </div>
   );
@@ -824,39 +839,57 @@ function Donut({ chaves, totalPorSup, totalGeral, corSup, size = 240, grown }: {
   );
 }
 
-/* ─── Slide: Supervisores ─── */
-function SlideSupervisores({ stats, nomeSup, corSup }: { stats: Stats; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
+/* ─── Slide: Supervisores (participação + progressão no tempo) ─── */
+function SlideSupervisores({ stats, mesesSel, anosMultiplos, nomeSup, corSup }: {
+  stats: Stats; mesesSel: MesInfo[]; anosMultiplos: boolean; nomeSup: (k: string) => string; corSup: (k: string) => string;
+}) {
   const grown = useGrow();
+  const temEvolucao = mesesSel.length >= 2;
+  const labels = mesesSel.map((m) => `${nomeMesAbrev(m.mes)}${anosMultiplos ? "/" + String(m.ano).slice(-2) : ""}`);
+  const series = stats.chaves.map((k) => ({ label: nomeSup(k), color: corSup(k), valores: stats.porMes.map((pm) => pm.porSup.get(k) ?? 0) }));
+
   return (
     <div>
-      <Kicker>Distribuição</Kicker>
-      <Titulo>Produção por supervisor</Titulo>
-      <div className="flex flex-col lg:flex-row items-center gap-10 lg:gap-16">
-        <div className="aprez-in-scale" style={{ animationDelay: "0.1s" }}>
-          <Donut chaves={stats.chaves} totalPorSup={stats.totalPorSup} totalGeral={stats.totalGeral} corSup={corSup} size={280} grown={grown} />
+      <Kicker>Supervisores · evolução e participação</Kicker>
+      <Titulo>Progressão por supervisor</Titulo>
+      <div className="grid lg:grid-cols-[1.5fr_1fr] gap-6 items-start">
+        {/* progressão no tempo (comparação) */}
+        <div className="rounded-2xl border p-4 md:p-5 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)", animationDelay: "0.1s" }}>
+          <div className="text-xs uppercase tracking-widest text-slate-400 mb-2">Produção mês a mês</div>
+          {temEvolucao
+            ? <MultiLinha series={series} labels={labels} />
+            : <div className="text-slate-500 text-sm py-10 text-center">Escolha um escopo com 2+ meses na capa para ver a progressão.</div>}
         </div>
-        <div className="flex-1 w-full space-y-3">
-          {stats.chaves.map((k, i) => {
-            const tot = stats.totalPorSup.get(k) ?? 0;
-            const pct = stats.totalGeral > 0 ? tot / stats.totalGeral : 0;
-            return (
-              <div key={k} className="aprez-in" style={{ animationDelay: `${0.15 + i * 0.07}s` }}>
-                <div className="flex items-baseline justify-between mb-1.5">
-                  <span className="flex items-center gap-2.5">
-                    <span className="w-3 h-3 rounded-full" style={{ background: corSup(k) }} />
-                    <span className={`font-bold text-lg ${k === SEM ? "text-rose-400" : "text-white"}`}>{nomeSup(k)}</span>
-                  </span>
-                  <span className="flex items-baseline gap-3">
-                    <span className="text-slate-400 text-sm tabular-nums">{formatPercent(pct)}</span>
-                    <span className="font-black text-white text-xl tabular-nums">{formatNumero(tot)}</span>
-                  </span>
+
+        {/* participação (donut + ranking compacto) */}
+        <div className="flex flex-col items-center gap-4">
+          <Donut chaves={stats.chaves} totalPorSup={stats.totalPorSup} totalGeral={stats.totalGeral} corSup={corSup} size={200} grown={grown} />
+          <div className="w-full space-y-2.5">
+            {stats.chaves.map((k, i) => {
+              const tot = stats.totalPorSup.get(k) ?? 0;
+              const pct = stats.totalGeral > 0 ? tot / stats.totalGeral : 0;
+              const vals = stats.porMes.map((pm) => pm.porSup.get(k) ?? 0);
+              const tend = vals.length >= 2 && vals[0] > 0 ? (vals[vals.length - 1] - vals[0]) / vals[0] : null;
+              return (
+                <div key={k} className="aprez-in" style={{ animationDelay: `${0.15 + i * 0.06}s` }}>
+                  <div className="flex items-baseline justify-between mb-1">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: corSup(k) }} />
+                      <span className={`font-bold truncate ${k === SEM ? "text-rose-400" : "text-white"}`}>{nomeSup(k)}</span>
+                    </span>
+                    <span className="flex items-baseline gap-2 shrink-0">
+                      {tend !== null && <Delta pct={tend} className="text-xs" />}
+                      <span className="text-slate-400 text-xs tabular-nums">{formatPercent(pct)}</span>
+                      <span className="font-black text-white tabular-nums">{formatNumero(tot)}</span>
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+                    <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${pct * 100}%` : "0%", background: corSup(k) }} />
+                  </div>
                 </div>
-                <div className="h-3 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-                  <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${pct * 100}%` : "0%", background: corSup(k) }} />
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -896,85 +929,42 @@ function MultiLinha({ series, labels }: { series: { label: string; color: string
   );
 }
 
-/* ─── Slide: Comparar produtos ─── */
-function SlideCmpProduto({ stats, mesesSel, anosMultiplos, sel, setSel }: {
-  stats: Stats; mesesSel: MesInfo[]; anosMultiplos: boolean; sel: Set<string>; setSel: (s: Set<string>) => void;
+/* ─── Barras agrupadas A vs B (mês a mês, lado a lado) ─── */
+function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = "#34d399" }: {
+  rotulos: string[]; serieA: number[]; serieB: number[]; grown: boolean; corA?: string; corB?: string;
 }) {
-  const opcoes = stats.produtos.slice(0, 14);
-  const labels = mesesSel.map((m) => `${nomeMesAbrev(m.mes)}${anosMultiplos ? "/" + String(m.ano).slice(-2) : ""}`);
-  const escolhidos = stats.produtos.filter((p) => sel.has(p.cod));
-  const series = escolhidos.map((p, i) => ({ label: p.produto, color: PALETA[i % PALETA.length], valores: p.porMes }));
-  const toggle = (cod: string) => {
-    const n = new Set(sel);
-    if (n.has(cod)) n.delete(cod); else if (n.size < 6) n.add(cod);
-    setSel(n);
-  };
+  const n = Math.max(rotulos.length, 1);
+  const W = Math.max(640, n * 130), H = 330, PL = 70, PR = 20, PT = 52, PB = 40;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const max = Math.max(1, ...serieA, ...serieB);
+  const slot = cW / n, barW = Math.min(slot * 0.3, 46), gap = 6;
+  const cx = (i: number) => PL + i * slot + slot / 2;
+  const yb = (v: number) => PT + cH * (1 - v / max);
   return (
-    <div>
-      <Kicker>Comparativo</Kicker>
-      <Titulo>Produto vs produto</Titulo>
-      <div className="flex flex-wrap gap-2 mb-5">
-        {opcoes.map((p) => {
-          const on = sel.has(p.cod);
-          const cor = on ? PALETA[escolhidos.findIndex((e) => e.cod === p.cod) % PALETA.length] : undefined;
-          return <button key={p.cod} className="aprez-chip" data-on={on} onClick={() => toggle(p.cod)}
-            style={on ? { background: cor, borderColor: cor, color: "#06121f" } : undefined}>{p.produto}</button>;
-        })}
-      </div>
-      {mesesSel.length < 2 ? (
-        <div className="text-slate-400 text-lg">Selecione um escopo com 2+ meses na capa para ver a evolução comparada.</div>
-      ) : escolhidos.length === 0 ? (
-        <div className="text-slate-400 text-lg">Escolha ao menos um produto acima.</div>
-      ) : (
-        <>
-          <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
-            <MultiLinha key={escolhidos.map((e) => e.cod).join()} series={series} labels={labels} />
-          </div>
-          <div className="mt-4 flex flex-wrap gap-x-8 gap-y-2">
-            {escolhidos.map((p, i) => (
-              <span key={p.cod} className="flex items-center gap-2.5 text-base">
-                <span className="w-4 h-4 rounded" style={{ background: PALETA[i % PALETA.length] }} />
-                <span className="text-white font-semibold">{p.produto}</span>
-                <span className="text-slate-400 tabular-nums">{formatNumero(p.total)} total</span>
-              </span>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-/* ─── Slide: Comparar supervisores ─── */
-function SlideCmpSupervisor({ stats, mesesSel, anosMultiplos, sel, setSel, nomeSup, corSup }: {
-  stats: Stats; mesesSel: MesInfo[]; anosMultiplos: boolean; sel: Set<string>; setSel: (s: Set<string>) => void;
-  nomeSup: (k: string) => string; corSup: (k: string) => string;
-}) {
-  const opcoes = stats.chaves.filter((k) => k !== SEM);
-  const labels = mesesSel.map((m) => `${nomeMesAbrev(m.mes)}${anosMultiplos ? "/" + String(m.ano).slice(-2) : ""}`);
-  const escolhidos = opcoes.filter((k) => sel.has(k));
-  const series = escolhidos.map((k) => ({ label: nomeSup(k), color: corSup(k), valores: stats.porMes.map((pm) => pm.porSup.get(k) ?? 0) }));
-  const toggle = (k: string) => { const n = new Set(sel); if (n.has(k)) n.delete(k); else n.add(k); setSel(n); };
-  return (
-    <div>
-      <Kicker>Comparativo</Kicker>
-      <Titulo>Supervisor vs supervisor</Titulo>
-      <div className="flex flex-wrap gap-2 mb-5">
-        {opcoes.map((k) => (
-          <button key={k} className="aprez-chip" data-on={sel.has(k)} onClick={() => toggle(k)}
-            style={sel.has(k) ? { background: corSup(k), borderColor: corSup(k), color: "#06121f" } : undefined}>{nomeSup(k)}</button>
-        ))}
-      </div>
-      {mesesSel.length < 2 ? (
-        <div className="text-slate-400 text-lg">Selecione um escopo com 2+ meses na capa para ver a evolução comparada.</div>
-      ) : escolhidos.length === 0 ? (
-        <div className="text-slate-400 text-lg">Escolha ao menos um supervisor acima.</div>
-      ) : (
-        <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
-          <MultiLinha key={escolhidos.join()} series={series} labels={labels} />
-        </div>
-      )}
-    </div>
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}>
+      {[0, 0.5, 1].map((p) => {
+        const y = PT + cH * (1 - p);
+        return <g key={p}>
+          <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="rgba(255,255,255,0.08)" strokeWidth={1} />
+          <text x={PL - 10} y={y + 5} textAnchor="end" fontSize={13} fill="#64748b" fontFamily="monospace">{fmtK(Math.round(max * p))}</text>
+        </g>;
+      })}
+      <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="rgba(255,255,255,0.16)" />
+      {rotulos.map((l, i) => {
+        const a = serieA[i] || 0, b = serieB[i] || 0;
+        const xa = cx(i) - barW - gap / 2, xb = cx(i) + gap / 2;
+        const ha = grown ? (a / max) * cH : 0, hb = grown ? (b / max) * cH : 0;
+        const pct = a > 0 ? (b - a) / a : null;
+        return <g key={i}>
+          <rect className="aprez-grow" x={xa} y={PT + cH - ha} width={barW} height={ha} rx={4} fill={corA} />
+          <rect className="aprez-grow" x={xb} y={PT + cH - hb} width={barW} height={hb} rx={4} fill={corB} />
+          <text x={xa + barW / 2} y={yb(a) - 7} textAnchor="middle" fontSize={12} fontWeight={700} fill="#cbd5e1" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(a)}</text>
+          <text x={xb + barW / 2} y={yb(b) - 7} textAnchor="middle" fontSize={12} fontWeight={700} fill="#fff" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(b)}</text>
+          {pct !== null && <text x={cx(i)} y={26} textAnchor="middle" fontSize={13} fontWeight={800} fill={pct >= 0 ? "#34d399" : "#f87171"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .8s" }}>{pct >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</text>}
+          <text x={cx(i)} y={PT + cH + 24} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{l}</text>
+        </g>;
+      })}
+    </svg>
   );
 }
 
@@ -1023,41 +1013,48 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, 
   const delta = totalA > 0 ? (totalB - totalA) / totalA : 0;
   const supLabel = sup === "todos" ? "Todos os supervisores" : nomeSup(sup);
 
-  const Painel = ({ titulo, cor, lado, rotulos, seg, total }: {
-    titulo: string; cor: string; lado: "A" | "B"; rotulos: string[]; seg: { key: string; color: string; valores: number[] }[]; total: number;
-  }) => (
-    <div className="rounded-2xl border p-5 md:p-6 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: cor + "55" }}>
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <span className="text-xs uppercase tracking-widest text-slate-400">{titulo}</span>
+  // quando os dois períodos cobrem os MESMOS meses (ex.: 1ºsem/25 vs 1ºsem/26),
+  // mostramos um único gráfico de barras lado a lado.
+  const mesesNumA = pA ? pA.meses.map((mi) => mi.mes) : [];
+  const mesesNumB = pB ? pB.meses.map((mi) => mi.mes) : [];
+  const alinhado = mesesNumA.length > 0 && mesesNumA.length === mesesNumB.length && mesesNumA.every((m, i) => m === mesesNumB[i]);
+  const serieMesA = rotA.map((_, i) => totMes(segA, i));
+  const serieMesB = rotB.map((_, i) => totMes(segB, i));
+  const semDados = rotA.length === 0 || rotB.length === 0;
+
+  const SelHeader = ({ lado, cor, total, periodo }: { lado: "A" | "B"; cor: string; total: number; periodo?: Periodo }) => (
+    <div className="rounded-2xl border p-5 aprez-in" style={{ background: "var(--aprez-surface)", borderColor: cor + "55" }}>
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs uppercase tracking-widest text-slate-400">Período {lado}</span>
         <select value={lado === "A" ? a : b} onChange={(e) => (lado === "A" ? setA : setB)(e.target.value)}
-          className="bg-transparent border rounded-lg px-3 py-1.5 text-base font-bold outline-none cursor-pointer max-w-[14rem]"
+          className="bg-transparent border rounded-lg px-3 py-1.5 text-sm font-bold outline-none cursor-pointer max-w-[12rem]"
           style={{ borderColor: cor, color: "#fff" }}>
           {periodos.map((p) => <option key={p.key} value={p.key} style={{ background: "#0f1629", color: "#fff" }}>{p.label}</option>)}
         </select>
       </div>
-      <div className="flex items-end gap-2 mb-1">
+      <div className="flex items-end gap-2">
         <span className="text-4xl md:text-5xl font-black text-white tabular-nums leading-none">{formatNumero(total)}</span>
-        <span className="text-slate-500 text-sm mb-1">peças no período</span>
+        <span className="text-slate-500 text-sm mb-1">peças</span>
       </div>
-      {rotulos.length > 0
-        ? <BarrasEmpilhadas rotulos={rotulos} segmentos={seg} max={maxBar} grown={grown} height={220} />
-        : <div className="text-slate-500 text-sm py-8 text-center">Sem dados neste período para o supervisor escolhido.</div>}
     </div>
   );
+
+  const UNIDADES: [Unidade, string][] = [["mes", "Mês"], ["bimestre", "Bimestre"], ["trimestre", "Trimestre"], ["semestre", "Semestre"], ["ano", "Ano"]];
 
   return (
     <div>
       <Kicker>Comparativo</Kicker>
       <Titulo>Período vs período</Titulo>
 
-      {/* controles: granularidade + supervisor */}
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: "var(--aprez-border)" }}>
-          {([["mes", "Mês"], ["semestre", "Semestre"], ["ano", "Ano"]] as [Unidade, string][]).map(([u, lbl]) => (
-            <button key={u} onClick={() => setUnidade(u)}
-              className="px-4 py-2 text-sm font-semibold transition-colors"
-              style={unidade === u ? { background: "var(--aprez-accent)", color: "#fff" } : { color: "#94a3b8" }}>{lbl}</button>
-          ))}
+      {/* controles: granularidade (dropdown) + supervisor */}
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="flex items-center gap-2">
+          <span className="text-xs uppercase tracking-widest text-slate-500">Agrupar por</span>
+          <select value={unidade} onChange={(e) => setUnidade(e.target.value as Unidade)}
+            className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
+            style={{ borderColor: "var(--aprez-border)" }}>
+            {UNIDADES.map(([u, lbl]) => <option key={u} value={u} style={{ background: "#0f1629" }}>{lbl}</option>)}
+          </select>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs uppercase tracking-widest text-slate-500">Supervisor</span>
@@ -1068,25 +1065,50 @@ function SlideCmpPeriodo({ meses, mapa, supervisores, unidade, setUnidade, sup, 
             {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
           </select>
         </div>
-        <span className="text-xs text-slate-500">Valores mensais agrupados · total do período · {supLabel}</span>
+        <span className="text-xs text-slate-500">{supLabel}</span>
       </div>
 
-      {/* painéis A / Δ / B */}
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-stretch gap-5 md:gap-6">
-        <Painel titulo="Período A" cor="#599cff" lado="A" rotulos={rotA} seg={segA} total={totalA} />
-        <div className="flex md:flex-col items-center justify-center gap-2 aprez-in-scale" style={{ animationDelay: "0.15s" }}>
+      {/* cabeçalho: A / Δ / B */}
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 md:gap-5 mb-5">
+        <SelHeader lado="A" cor="#599cff" total={totalA} periodo={pA} />
+        <div className="flex md:flex-col items-center justify-center gap-1 aprez-in-scale" style={{ animationDelay: "0.15s" }}>
           <div className="text-xs uppercase tracking-widest text-slate-400">Variação</div>
           <div className="text-4xl md:text-5xl"><Delta pct={delta} /></div>
           <div className="text-slate-500 text-sm tabular-nums">{totalB - totalA >= 0 ? "+" : ""}{formatNumero(totalB - totalA)}</div>
         </div>
-        <Painel titulo="Período B" cor="#34d399" lado="B" rotulos={rotB} seg={segB} total={totalB} />
+        <SelHeader lado="B" cor="#34d399" total={totalB} periodo={pB} />
       </div>
 
-      {/* legenda de supervisores (só quando empilhado por todos) */}
-      {sup === "todos" && chavesGlobais.length > 0 && (
-        <div className="mt-5 aprez-in-fade" style={{ animationDelay: "0.4s" }}>
-          <LegendaSup chaves={chavesGlobais} nomeSup={nomeSup} corSup={corSup} />
-        </div>
+      {/* gráfico */}
+      {semDados ? (
+        <div className="text-slate-500 text-center py-10">Sem dados nos períodos para o supervisor escolhido.</div>
+      ) : alinhado ? (
+        <>
+          <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
+            <GroupedBars rotulos={rotA} serieA={serieMesA} serieB={serieMesB} grown={grown} />
+          </div>
+          <div className="mt-4 flex items-center justify-center gap-7 text-sm aprez-in-fade">
+            <span className="flex items-center gap-2 text-slate-300"><span className="w-4 h-3 rounded-sm" style={{ background: "#599cff" }} /> {pA?.label}</span>
+            <span className="flex items-center gap-2 text-slate-300"><span className="w-4 h-3 rounded-sm" style={{ background: "#34d399" }} /> {pB?.label}</span>
+            <span className="text-slate-500">▲▼ = diferença mês a mês</span>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="rounded-2xl border p-5 aprez-in" style={{ borderColor: "#599cff55", background: "var(--aprez-surface)" }}>
+              <div className="text-xs uppercase tracking-widest text-slate-400 mb-2">{pA?.label}</div>
+              <BarrasEmpilhadas rotulos={rotA} segmentos={segA} max={maxBar} grown={grown} height={210} />
+            </div>
+            <div className="rounded-2xl border p-5 aprez-in" style={{ borderColor: "#34d39955", background: "var(--aprez-surface)" }}>
+              <div className="text-xs uppercase tracking-widest text-slate-400 mb-2">{pB?.label}</div>
+              <BarrasEmpilhadas rotulos={rotB} segmentos={segB} max={maxBar} grown={grown} height={210} />
+            </div>
+          </div>
+          {sup === "todos" && chavesGlobais.length > 0 && (
+            <div className="mt-4 aprez-in-fade"><LegendaSup chaves={chavesGlobais} nomeSup={nomeSup} corSup={corSup} /></div>
+          )}
+        </>
       )}
     </div>
   );
@@ -1108,9 +1130,6 @@ function SlideFamilias({ stats, mesesSel, anosMultiplos, sel, setSel }: {
   const maxFam = Math.max(1, ...top.map((f) => f.total));
   const atual = familias.find((f) => f.nome === sel) ?? familias[0];
   const rotulos = mesesSel.map((m) => `${nomeMesAbrev(m.mes)}${anosMultiplos ? "/" + String(m.ano).slice(-2) : ""}`);
-  const variacoesTop = atual ? [...atual.variacoes].sort((a, b) => b.total - a.total).slice(0, 6) : [];
-  const maxVar = Math.max(1, ...variacoesTop.map((v) => v.total));
-  const maxMesFam = Math.max(1, ...(atual?.porMes ?? [1]));
 
   return (
     <div>
@@ -1144,46 +1163,67 @@ function SlideFamilias({ stats, mesesSel, anosMultiplos, sel, setSel }: {
           })}
         </div>
 
-        {/* detalhe da família selecionada */}
-        {atual && (
-          <div key={atual.nome} className="rounded-2xl border p-5 md:p-6 aprez-in-scale" style={{ background: "var(--aprez-surface)", borderColor: "#599cff55" }}>
-            <div className="flex items-start justify-between gap-3 mb-1">
-              <div>
-                <div className="text-xs uppercase tracking-widest text-slate-400">Família</div>
-                <div className="text-2xl font-black text-white leading-tight">{atual.nome}</div>
-              </div>
-              <div className="text-right shrink-0">
-                <div className="text-3xl font-black text-white tabular-nums">{formatNumero(atual.total)}</div>
-                <div className="text-xs text-slate-500">{atual.variacoes.length} variações · {formatPercent(atual.total / Math.max(stats.totalGeral, 1))} do total</div>
-              </div>
+        {/* detalhe da família selecionada (com paginação das variações) */}
+        {atual && <DetalheFamilia key={atual.nome} familia={atual} rotulos={rotulos} mostrarChart={mesesSel.length >= 2} totalGeral={stats.totalGeral} />}
+      </div>
+    </div>
+  );
+}
+
+function DetalheFamilia({ familia, rotulos, mostrarChart, totalGeral }: {
+  familia: Familia; rotulos: string[]; mostrarChart: boolean; totalGeral: number;
+}) {
+  const grown = useGrow();
+  const PER = 5;
+  const [pag, setPag] = useState(0);
+  const ordenadas = useMemo(() => [...familia.variacoes].sort((a, b) => b.total - a.total), [familia]);
+  const maxVar = Math.max(1, ...ordenadas.map((v) => v.total));
+  const maxMesFam = Math.max(1, ...familia.porMes);
+  const totalPag = Math.ceil(ordenadas.length / PER);
+  const pagina = ordenadas.slice(pag * PER, pag * PER + PER);
+
+  return (
+    <div className="rounded-2xl border p-5 md:p-6 aprez-in-scale flex flex-col" style={{ background: "var(--aprez-surface)", borderColor: "#599cff55" }}>
+      <div className="flex items-start justify-between gap-3 mb-1">
+        <div className="min-w-0">
+          <div className="text-xs uppercase tracking-widest text-slate-400">Família</div>
+          <div className="text-2xl font-black text-white leading-tight truncate">{familia.nome}</div>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-3xl font-black text-white tabular-nums">{formatNumero(familia.total)}</div>
+          <div className="text-xs text-slate-500">{ordenadas.length} variações · {formatPercent(familia.total / Math.max(totalGeral, 1))} do total</div>
+        </div>
+      </div>
+
+      {mostrarChart && (
+        <div className="mt-3 mb-4">
+          <div className="text-xs uppercase tracking-widest text-slate-500 mb-1">Evolução da família</div>
+          <BarrasEmpilhadas rotulos={rotulos} segmentos={[{ key: familia.nome, color: "#599cff", valores: familia.porMes }]} max={maxMesFam} grown={grown} height={150} />
+        </div>
+      )}
+
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-xs uppercase tracking-widest text-slate-500">Variações por volume</span>
+        {totalPag > 1 && (
+          <span className="flex items-center gap-1.5">
+            <button onClick={() => setPag((p) => Math.max(0, p - 1))} disabled={pag === 0} className="aprez-ctrl w-7 h-7 text-base leading-none">‹</button>
+            <span className="text-xs text-slate-400 tabular-nums w-12 text-center">{pag + 1}/{totalPag}</span>
+            <button onClick={() => setPag((p) => Math.min(totalPag - 1, p + 1))} disabled={pag === totalPag - 1} className="aprez-ctrl w-7 h-7 text-base leading-none">›</button>
+          </span>
+        )}
+      </div>
+      <div className="space-y-2">
+        {pagina.map((v) => (
+          <div key={v.cod}>
+            <div className="flex items-baseline justify-between text-sm mb-1">
+              <span className="text-slate-200 truncate">{v.produto}</span>
+              <span className="tabular-nums font-bold text-white shrink-0 ml-2">{formatNumero(v.total)}</span>
             </div>
-
-            {mesesSel.length >= 2 && (
-              <div className="mt-3 mb-4">
-                <div className="text-xs uppercase tracking-widest text-slate-500 mb-1">Evolução da família</div>
-                <BarrasEmpilhadas rotulos={rotulos} segmentos={[{ key: atual.nome, color: "#599cff", valores: atual.porMes }]} max={maxMesFam} grown={grown} height={150} />
-              </div>
-            )}
-
-            <div className="text-xs uppercase tracking-widest text-slate-500 mb-2">Principais variações</div>
-            <div className="space-y-2">
-              {variacoesTop.map((v) => (
-                <div key={v.cod}>
-                  <div className="flex items-baseline justify-between text-sm mb-1">
-                    <span className="text-slate-200 truncate">{v.produto}</span>
-                    <span className="tabular-nums font-bold text-white shrink-0 ml-2">{formatNumero(v.total)}</span>
-                  </div>
-                  <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
-                    <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(v.total / maxVar) * 100}%` : "0%", background: "#599cff" }} />
-                  </div>
-                </div>
-              ))}
-              {atual.variacoes.length > variacoesTop.length && (
-                <div className="text-xs text-slate-500 pt-1">+ {atual.variacoes.length - variacoesTop.length} outras variações</div>
-              )}
+            <div className="h-2 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.06)" }}>
+              <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(v.total / maxVar) * 100}%` : "0%", background: "#599cff" }} />
             </div>
           </div>
-        )}
+        ))}
       </div>
     </div>
   );
