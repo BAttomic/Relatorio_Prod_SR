@@ -596,12 +596,6 @@ function SlideCapa({ stats, mesesSel, mesesBSel, meses, mesesA, setMesesA, compa
             <div className="text-5xl md:text-7xl font-black text-white tabular-nums leading-none">{formatNumero(stats.totalGeral)}</div>
             <div className="text-slate-400 mt-2">peças no período</div>
           </div>
-          {mesesSel.length >= 2 && (
-            <div className="sm:pb-2">
-              <div className="text-sm uppercase tracking-widest text-slate-400 mb-1">Variação</div>
-              <div className="text-3xl md:text-4xl"><Delta pct={stats.variacaoPeriodo} /></div>
-            </div>
-          )}
         </div>
         {comparar && mesesBSel.length > 0 && (
           <div className="mt-6 text-slate-400 aprez-in-fade">
