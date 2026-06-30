@@ -6,10 +6,12 @@
 // e "TOTAL PRODUZIDO NO PERÍODO") — além do dados/config.json já com os
 // supervisores e o mapa produto→supervisor preenchidos.
 //
-// Nada aqui reaproveita dados reais: empresa, produtos, códigos, supervisores e
-// quantidades são inventados. A "mesma lógica" do negócio é preservada:
-// produtos de indústria metalúrgica agrupados em FAMÍLIAS, com números variados
-// e VARIAÇÃO realista (sazonalidade mensal + tendência anual + ruído).
+// O app é uma solução real para a Indústria de Forjados São Romão (Dom
+// Silvério/MG). Para publicar como portfólio SEM expor a produção real, este
+// gerador NÃO reaproveita nenhum dado real: empresa (nome genérico nos PDFs),
+// produtos, códigos, supervisores e quantidades são inventados. A "mesma
+// lógica" do negócio é preservada: produtos de indústria agrupados em FAMÍLIAS,
+// com números variados e VARIAÇÃO realista (sazonalidade + tendência + ruído).
 //
 // Sem dependências externas: o PDF é escrito à mão (operadores de texto), o que
 // basta para o parser por coordenadas (pdf.js reporta transform[4]=x, [5]=y).
@@ -498,6 +500,7 @@ function main() {
         base,
         crescimentoAno: fam.crescimentoAno,
         supervisor: fam.supervisor,
+        familia: fam.nome,
       });
     });
   }
@@ -539,13 +542,18 @@ function main() {
     }
   });
 
-  // config.json: supervisores + mapa COD→supervisor (todos os produtos mapeados).
+  // config.json: supervisores + mapa COD→supervisor + famílias COD→nome
+  // (todos os produtos mapeados).
   const mapa = {};
-  for (const p of produtos) mapa[p.cod] = p.supervisor;
+  const familias = {};
+  for (const p of produtos) {
+    mapa[p.cod] = p.supervisor;
+    familias[p.cod] = p.familia;
+  }
   fs.mkdirSync(DIR_CONFIG, { recursive: true });
   fs.writeFileSync(
     path.join(DIR_CONFIG, "config.json"),
-    JSON.stringify({ supervisores: SUPERVISORES, mapa }, null, 2),
+    JSON.stringify({ supervisores: SUPERVISORES, mapa, familias }, null, 2),
     "utf-8"
   );
 

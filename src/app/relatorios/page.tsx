@@ -33,6 +33,10 @@ function fmtK(n: number): string {
   if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
   return formatNumero(n);
 }
+/** Família do produto: usa o cadastro; sem ele, cai na 1ª palavra do nome. */
+function primeiraPalavra(nome: string): string {
+  return nome.trim().split(/\s+/)[0] || "—";
+}
 
 const IcoDownload = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -56,7 +60,7 @@ const IcoPresent = () => (
 );
 
 export default function RelatoriosPage() {
-  const { relatorios, supervisores, mapa, carregado } = useStore();
+  const { relatorios, supervisores, mapa, familias, carregado } = useStore();
 
   const mesesDisponiveis = useMemo<MesInfo[]>(() => {
     const arr: MesInfo[] = [];
@@ -78,7 +82,8 @@ export default function RelatoriosPage() {
 
   useEffect(() => {
     if (!inicializado.current && mesesDisponiveis.length > 0) {
-      setSelecionados(new Set(mesesDisponiveis.map((m) => m.comp)));
+      // Padrão: os últimos 12 meses (mais limpo que abrir com tudo).
+      setSelecionados(new Set(mesesDisponiveis.slice(-12).map((m) => m.comp)));
       inicializado.current = true;
     }
   }, [mesesDisponiveis]);
@@ -165,6 +170,35 @@ export default function RelatoriosPage() {
   const nomeSup = (k: string) => k === SEM ? "Sem supervisor" : supervisores.find((s) => s.id === k)?.nome ?? "—";
   const corSup  = (k: string) => k === SEM ? "#ef4444" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8";
 
+  // Produção agregada por família (cadastro do config; fallback = 1ª palavra).
+  const porFamilia = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of calc.produtos) {
+      const fam = familias[p.cod]?.trim() || primeiraPalavra(p.produto);
+      m.set(fam, (m.get(fam) ?? 0) + p.total);
+    }
+    return Array.from(m, ([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total);
+  }, [calc.produtos, familias]);
+
+  // Sazonalidade: média de produção por mês-calendário (jan..dez) no período.
+  const sazonalidade = useMemo(() => {
+    const acc = Array.from({ length: 12 }, () => ({ soma: 0, n: 0 }));
+    for (const pm of calc.porMes) { const i = pm.info.mes - 1; acc[i].soma += pm.total; acc[i].n++; }
+    return acc.map((a, i) => ({ mes: i + 1, media: a.n ? Math.round(a.soma / a.n) : 0, n: a.n }));
+  }, [calc.porMes]);
+
+  // Heatmap mês × ano: total de cada par (ano, mês) presente na seleção.
+  const heatmap = useMemo(() => {
+    const anos = Array.from(new Set(calc.porMes.map((p) => p.info.ano))).sort();
+    const celulas = new Map<string, number>();
+    let max = 0;
+    for (const pm of calc.porMes) {
+      celulas.set(`${pm.info.ano}-${pm.info.mes}`, pm.total);
+      if (pm.total > max) max = pm.total;
+    }
+    return { anos, celulas, max };
+  }, [calc.porMes]);
+
   const produtosOrdenados = useMemo(() => {
     let base = filtroSupProd === "todos"
       ? calc.produtos
@@ -226,6 +260,12 @@ export default function RelatoriosPage() {
   const supLider       = calc.chaves.length > 0 && calc.chaves[0] !== SEM ? calc.chaves[0] : null;
   const supLiderPct    = supLider ? (calc.totalPorSup.get(supLider) ?? 0) / Math.max(calc.totalGeral, 1) : 0;
   const temFiltroAtivo = filtroSupProd !== "todos" || consistenciaFiltro !== "todos" || ordemProd !== "total";
+
+  // Numeração sequencial das seções: cada chamada devolve "01", "02", … na
+  // ordem em que as seções são renderizadas (renumera sozinho conforme o que
+  // aparece, evitando números fixos espalhados pelo JSX).
+  let _sec = 0;
+  const secNum = () => String(++_sec).padStart(2, "0");
 
   return (
     <div>
@@ -405,7 +445,7 @@ export default function RelatoriosPage() {
           <div className="px-8 py-7 space-y-9">
 
             {/* ── 01 · Destaques ── */}
-            <Secao num="01" titulo="Destaques do período">
+            <Secao num={secNum()} titulo="Destaques do período">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 print-avoid">
                 <Insight cor="azul">
                   Produção total de <strong>{formatNumero(calc.totalGeral)} peças</strong>
@@ -446,7 +486,7 @@ export default function RelatoriosPage() {
             </Secao>
 
             {/* ── 02 · KPIs ── */}
-            <Secao num="02" titulo="Indicadores-chave">
+            <Secao num={secNum()} titulo="Indicadores-chave">
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3 print-avoid">
                 <KPI rotulo="Total produzido"   valor={formatNumero(calc.totalGeral)} destaque />
                 <KPI rotulo="Média por mês"     valor={formatNumero(calc.mediaMensal)} />
@@ -460,15 +500,31 @@ export default function RelatoriosPage() {
               </div>
             </Secao>
 
-            {/* ── 03 · Evolução ── */}
+            {/* ── Evolução ── */}
             {mostrarMeses && (
-              <Secao num="03" titulo="Evolução da produção">
+              <Secao num={secNum()} titulo="Evolução da produção">
                 <GraficoEvolucao porMes={calc.porMes} anosMultiplos={anosMultiplos} slope={calc.slope} mediaMensal={calc.mediaMensal} />
               </Secao>
             )}
 
-            {/* ── 04 · Por supervisor ── */}
-            <Secao num={mostrarMeses ? "04" : "03"} titulo="Produção por supervisor">
+            {/* ── Sazonalidade (média por mês-calendário) ── */}
+            {mostrarMeses && (
+              <Secao num={secNum()} titulo="Sazonalidade — média por mês">
+                <p className="text-xs text-slate-400 -mt-2 mb-3">Média de produção em cada mês do calendário, somando os anos do período. Revela o padrão sazonal.</p>
+                <GraficoSazonalidade dados={sazonalidade} />
+              </Secao>
+            )}
+
+            {/* ── Heatmap mês × ano ── */}
+            {mostrarMeses && heatmap.anos.length >= 1 && (
+              <Secao num={secNum()} titulo="Mapa de calor — mês × ano">
+                <p className="text-xs text-slate-400 -mt-2 mb-3">Produção de cada mês em cada ano. Cores mais fortes = maior produção.</p>
+                <HeatmapMesAno anos={heatmap.anos} celulas={heatmap.celulas} max={heatmap.max} />
+              </Secao>
+            )}
+
+            {/* ── Por supervisor ── */}
+            <Secao num={secNum()} titulo="Produção por supervisor">
               <div className="flex gap-8 items-start print-avoid">
                 <DonutSupervisores chaves={calc.chaves} totalPorSup={calc.totalPorSup} totalGeral={calc.totalGeral} corSup={corSup} />
                 <div className="flex-1 min-w-0">
@@ -478,8 +534,15 @@ export default function RelatoriosPage() {
               </div>
             </Secao>
 
+            {/* ── Por família de produto ── */}
+            {porFamilia.length > 0 && (
+              <Secao num={secNum()} titulo="Produção por família">
+                <GraficoFamilias familias={porFamilia} totalGeral={calc.totalGeral} />
+              </Secao>
+            )}
+
             {mostrarMeses && (
-              <Secao num="05" titulo="Supervisor mês a mês">
+              <Secao num={secNum()} titulo="Supervisor mês a mês">
                 <p className="text-xs text-slate-400 -mt-2 mb-3">Produção mensal por supervisor e variação do último mês em relação ao anterior.</p>
                 <MatrizMeses linhasChave={calc.chaves} rotulo={nomeSup} cor={corSup}
                   destaqueVermelho={(k) => k === SEM}
@@ -491,18 +554,18 @@ export default function RelatoriosPage() {
             )}
 
             {mostrarMeses && (
-              <Secao num="06" titulo="Evolução de cada supervisor">
+              <Secao num={secNum()} titulo="Evolução de cada supervisor">
                 <EvolucaoSupervisores chaves={calc.chaves} porMes={calc.porMes} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} />
               </Secao>
             )}
 
             {/* ── Top produtos ── */}
-            <Secao num={mostrarMeses ? "07" : "04"} titulo="Ranking — Top 10 produtos">
+            <Secao num={secNum()} titulo="Ranking — Top 10 produtos">
               <TabelaTopProdutos itens={calc.topProdutos} nomeSup={nomeSup} corSup={corSup} totalGeral={calc.totalGeral} />
             </Secao>
 
             {mostrarMeses && (
-              <Secao num="08" titulo="Maiores variações — último mês vs anterior">
+              <Secao num={secNum()} titulo="Maiores variações — último mês vs anterior">
                 <Variacoes produtos={calc.produtos} nomeSup={nomeSup} />
               </Secao>
             )}
@@ -510,7 +573,7 @@ export default function RelatoriosPage() {
             {/* ── Análise por produto — tela only ── */}
             {mostrarMeses && (
               <div className="no-print">
-                <SecaoHeader num="09" titulo="Análise por produto" />
+                <SecaoHeader num={secNum()} titulo="Análise por produto" />
 
                 {/* Filtros */}
                 <div className="flex flex-wrap gap-2 items-center mb-3">
@@ -574,7 +637,7 @@ export default function RelatoriosPage() {
 
             {/* ── Tabela produtos — print (sempre) + tela sem multi-meses ── */}
             <div className={mostrarMeses ? "only-print" : ""}>
-              <Secao num={mostrarMeses ? "10" : "05"} titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
+              <Secao num={secNum()} titulo={mostrarMeses ? "Produto por mês" : "Produção por produto"}>
                 <TabelaProdutos produtos={calc.produtos} busca="" mesesSel={mesesSel}
                   mostrarMeses={mostrarMeses} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} interativo={false} />
               </Secao>
@@ -1184,7 +1247,7 @@ function EvolucaoSupervisores({ chaves, porMes, nomeSup, corSup, anosMultiplos }
   nomeSup: (k: string) => string; corSup: (k: string) => string; anosMultiplos: boolean;
 }) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
       {chaves.map((k) => {
         const valores = porMes.map((pm) => pm.porSup.get(k) ?? 0);
         return (
@@ -1219,6 +1282,125 @@ function EvolucaoSupervisores({ chaves, porMes, nomeSup, corSup, anosMultiplos }
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* ── Produção por família (barras horizontais) ── */
+function GraficoFamilias({ familias, totalGeral }: {
+  familias: { nome: string; total: number }[]; totalGeral: number;
+}) {
+  const max = Math.max(...familias.map((f) => f.total), 1);
+  // Paleta cíclica só para diferenciar as barras visualmente.
+  const cores = ["#3b82f6", "#6366f1", "#8b5cf6", "#a855f7", "#ec4899", "#f43f5e", "#f97316", "#f59e0b", "#10b981", "#14b8a6", "#06b6d4", "#0ea5e9"];
+  return (
+    <div className="space-y-2 print-avoid">
+      {familias.map((f, i) => {
+        const pct = totalGeral > 0 ? f.total / totalGeral : 0;
+        return (
+          <div key={f.nome} className="flex items-center gap-3">
+            <div className="w-36 md:w-44 shrink-0 text-sm font-medium text-slate-700 truncate" title={f.nome}>{f.nome}</div>
+            <div className="flex-1 h-6 rounded-md bg-slate-100 overflow-hidden">
+              <div className="h-full rounded-md transition-all" style={{ width: `${(f.total / max) * 100}%`, backgroundColor: cores[i % cores.length] }} />
+            </div>
+            <div className="w-24 shrink-0 text-right tabular-nums text-sm font-bold text-slate-900">{formatNumero(f.total)}</div>
+            <div className="w-14 shrink-0 text-right tabular-nums text-xs font-semibold text-slate-400">{formatPercent(pct)}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ── Sazonalidade: média por mês-calendário (jan..dez) ── */
+function GraficoSazonalidade({ dados }: { dados: { mes: number; media: number; n: number }[] }) {
+  const medias = dados.filter((d) => d.n > 0).map((d) => d.media);
+  if (medias.length === 0) return null;
+  const max = Math.max(...dados.map((d) => d.media), 1);
+  const maxMedia = Math.max(...medias);
+  const minMedia = Math.min(...medias);
+  const mediaGeral = Math.round(medias.reduce((s, v) => s + v, 0) / medias.length);
+  const W = 720, H = 240, PL = 60, PR = 14, PT = 26, PB = 34;
+  const cW = W - PL - PR, cH = H - PT - PB;
+  const slotW = cW / 12, barW = Math.min(slotW * 0.6, 44);
+  const cx = (i: number) => PL + i * slotW + slotW / 2;
+  const mediaY = PT + cH * (1 - mediaGeral / max);
+  return (
+    <div className="print-avoid">
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ display: "block", width: W, height: H, minWidth: "100%" }}>
+          <rect x={PL} y={PT} width={cW} height={cH} fill="#f8fafc" rx={3} />
+          {[0.25, 0.5, 0.75, 1].map((p) => {
+            const y = PT + cH * (1 - p);
+            return (
+              <g key={p}>
+                <line x1={PL} y1={y} x2={W - PR} y2={y} stroke="#e2e8f0" strokeWidth={1} />
+                <text x={PL - 6} y={y + 3.5} textAnchor="end" fontSize={9} fill="#94a3b8" fontFamily="monospace">{fmtK(Math.round(max * p))}</text>
+              </g>
+            );
+          })}
+          <line x1={PL} y1={PT + cH} x2={W - PR} y2={PT + cH} stroke="#cbd5e1" strokeWidth={1.5} />
+          {dados.map((d, i) => {
+            if (d.n === 0)
+              return <text key={i} x={cx(i)} y={PT + cH + 16} textAnchor="middle" fontSize={9.5} fill="#cbd5e1">{nomeMesAbrev(d.mes)}</text>;
+            const bh = Math.max(2, (d.media / max) * cH);
+            const by = PT + cH - bh;
+            const cor = d.media === maxMedia ? "#0f172a" : d.media === minMedia ? "#f43f5e" : "#3b82f6";
+            return (
+              <g key={i}>
+                <rect x={cx(i) - barW / 2} y={by} width={barW} height={bh} fill={cor} rx={3} />
+                <text x={cx(i)} y={by - 5} textAnchor="middle" fontSize={8.5} fill="#475569" fontWeight={600}>{fmtK(d.media)}</text>
+                <text x={cx(i)} y={PT + cH + 16} textAnchor="middle" fontSize={9.5} fill="#64748b" fontWeight={500}>{nomeMesAbrev(d.mes)}</text>
+              </g>
+            );
+          })}
+          <line x1={PL} y1={mediaY} x2={W - PR} y2={mediaY} stroke="#f59e0b" strokeWidth={1.5} strokeDasharray="4,3" />
+        </svg>
+      </div>
+      <div className="flex flex-wrap gap-4 mt-2 text-xs text-slate-500">
+        <span className="flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: "#0f172a" }} />Mês de pico</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block w-3 h-3 rounded-sm" style={{ background: "#f43f5e" }} />Mês de vale</span>
+        <span className="flex items-center gap-1.5"><span className="inline-block w-5 border-t-2 border-dashed border-amber-400" />Média geral: {formatNumero(mediaGeral)}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ── Heatmap mês × ano ── */
+function HeatmapMesAno({ anos, celulas, max }: {
+  anos: number[]; celulas: Map<string, number>; max: number;
+}) {
+  const meses = Array.from({ length: 12 }, (_, i) => i + 1);
+  const corDe = (v: number | undefined) =>
+    v === undefined ? "transparent" : `rgba(37, 99, 235, ${0.1 + 0.85 * (max > 0 ? v / max : 0)})`;
+  return (
+    <div className="overflow-x-auto print-avoid">
+      <table className="text-xs border-separate" style={{ borderSpacing: 3, width: "100%" }}>
+        <thead>
+          <tr>
+            <th className="text-left text-slate-400 font-semibold uppercase tracking-wider pr-2">Ano</th>
+            {meses.map((m) => <th key={m} className="text-center text-slate-400 font-semibold">{nomeMesAbrev(m)}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {anos.map((ano) => (
+            <tr key={ano}>
+              <td className="text-slate-700 font-bold pr-2 whitespace-nowrap">{ano}</td>
+              {meses.map((m) => {
+                const v = celulas.get(`${ano}-${m}`);
+                const forte = v !== undefined && max > 0 && v / max > 0.6;
+                return (
+                  <td key={m} className="text-center rounded" style={{ backgroundColor: corDe(v), height: 32, minWidth: 42 }}>
+                    <span className={`tabular-nums font-semibold ${v === undefined ? "text-slate-200" : forte ? "text-white" : "text-slate-700"}`}>
+                      {v === undefined ? "·" : fmtK(v)}
+                    </span>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

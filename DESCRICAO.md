@@ -24,10 +24,11 @@ Segurança **não** é prioridade (uso local, uma única pessoa).
   **enviar** (`POST /api/upload`), **baixar** (`GET /api/arquivo`) e **remover**
   (`DELETE /api/upload`) PDFs — mas a pasta continua sendo a única "verdade":
   nada é guardado em banco.
-- **Configuração = arquivo no disco** (`dados/config.json`): supervisores e o
-  mapa produto→supervisor. Lido/gravado por `GET/POST /api/config`. **Não usa
-  localStorage** — assim não se perde ao trocar de navegador e não precisa
-  reconfigurar.
+- **Configuração = arquivo no disco** (`dados/config.json`): supervisores, o
+  mapa produto→supervisor e as famílias. Lido/gravado por `GET/POST /api/config`.
+  **Os dados de configuração não usam localStorage** — assim não se perdem ao
+  trocar de navegador e não precisa reconfigurar. (O `localStorage` é usado só
+  para uma preferência de UI: a sidebar escondida — ver §7.)
 - **Sem banco de dados.** Só arquivos locais (PDFs + 1 JSON).
 
 ### Stack
@@ -93,8 +94,17 @@ Resolução em `src/lib/server/relatoriosDir.ts` — usa a 1ª que **existe e te
 
 ## 7. Telas
 
-- **Início (`/`)**: visão geral (cards, alertas de pendência/conferência,
-  produção por supervisor, onde os dados ficam).
+> A raiz (`/`) **redireciona** para os Relatórios (a antiga tela "Início" foi
+> removida) — redirect declarado em `next.config.mjs`.
+>
+> **Navegação** (`Sidebar.tsx`): menu lateral **fixo** (sticky, altura da tela,
+> sem scrollbar) com os itens em **ordem alfabética**. Pode ser **escondido/
+> mostrado** por um botão; a preferência fica em `localStorage`
+> (`sr_sidebar_oculta`) e, quando escondido, a classe `body.sb-oculta` abre
+> espaço para o botão flutuante não cobrir o conteúdo.
+
+- **Apresentação (`/apresentacao`)**: modo deck em tela cheia (tema escuro) para
+  reuniões, montado a partir dos mesmos dados dos Relatórios.
 - **Arquivos (`/arquivos`)**: lista os PDFs da pasta-fonte, com as 2
   conferências por arquivo; botões *Atualizar* (relê a pasta), *Enviar PDF(s)*
   (upload), além de *baixar*/*remover* por arquivo.
@@ -102,9 +112,11 @@ Resolução em `src/lib/server/relatoriosDir.ts` — usa a 1ª que **existe e te
   atribuição em lote, atribuição individual por linha, busca/filtros; aplica a
   regra "sem supervisor".
 - **Supervisores (`/supervisores`)**: CRUD (criar/renomear/recolorir/excluir).
-- **Relatórios (`/relatorios`)**: escolhe 1 mês ou o **consolidado**; cards;
-  produção por supervisor (barras + %); detalhamento por supervisor; top 15
-  produtos; **exportar CSV** e **imprimir**.
+- **Relatórios (`/relatorios`)**: escolhe 1 mês ou vários (padrão: **últimos 12
+  meses**); KPIs e destaques; **evolução** (barras + média + tendência);
+  **sazonalidade** (média por mês); **mapa de calor** mês × ano; produção
+  **por supervisor** (donut + %) e **por família**; top produtos; maiores
+  variações; análise por produto; **exportar CSV** e **imprimir** (A4).
 
 ## 8. Estrutura de pastas
 
@@ -118,7 +130,7 @@ relatorios_pai/
 ├─ src/
 │  ├─ app/
 │  │  ├─ layout.tsx            # layout + StoreProvider + Sidebar
-│  │  ├─ page.tsx              # Início
+│  │  ├─ (raiz /)              # redireciona p/ /relatorios (next.config.mjs)
 │  │  ├─ arquivos/page.tsx
 │  │  ├─ produtos/page.tsx
 │  │  ├─ supervisores/page.tsx
@@ -150,8 +162,9 @@ relatorios_pai/
 - `GET /api/dados` → `{ dir, existe, relatorios: RelatorioImportado[] }`. Faz o
   parsing de todos os PDFs (cache em memória por caminho+mtime). Cada relatório
   traz itens, totais, `conferido`, `nomeConferido`, `competencia`, `avisos`.
-- `GET /api/config` → `{ supervisores, mapa }` (de `dados/config.json`).
-- `POST /api/config` (body `{ supervisores, mapa }`) → grava o arquivo.
+- `GET /api/config` → `{ supervisores, mapa, familias? }` (de `dados/config.json`).
+- `POST /api/config` (body `{ supervisores, mapa }`) → grava o arquivo. As
+  `familias` são preservadas do arquivo atual (cadastro read-only do gerador).
 - `POST /api/upload` (multipart `arquivos`) → salva PDFs na pasta (rejeita mapas
   consolidados/multi-mês). `DELETE /api/upload` (body `{ nome }`) → remove um PDF.
 - `GET /api/arquivo?nome=...` → baixa um PDF da pasta (download).
@@ -160,6 +173,8 @@ relatorios_pai/
 
 - `Supervisor`: `{ id, nome, cor }`.
 - `mapa`: `{ [cod]: supervisorId }`.
+- `familias` (opcional): `{ [cod]: nomeFamília }` — cadastro de categoria do
+  produto, usado na análise "por família" dos Relatórios.
 - `RelatorioImportado` (derivado do PDF): id/nomeArquivo, titulo, periodoDe/Ate,
   itens `{cod, produto, producao}[]`, totalImpresso, totalCalculado, conferido,
   competencia "MM/AAAA", nomeConferido, avisos, importadoEm (mtime do arquivo).
@@ -169,10 +184,12 @@ copiar esse arquivo.
 
 ## 11. Como rodar
 
-Para o usuário final: **dois cliques em `INICIAR.bat`** (raiz do projeto). Ele
-instala/builda na 1ª vez, sobe `next start` em **primeiro plano** (fechar a
-janela = desligar o servidor) e abre o navegador padrão em
-`http://localhost:3000` (via PowerShell `Start-Process` após alguns segundos).
+App **100% offline** (servidor Node local, sem internet). Uso típico:
+```bash
+npm install            # 1ª vez
+npm run build          # 1ª vez (ou após mudar o código)
+npm start              # sobe em http://localhost:3000; fechar o terminal desliga
+```
 
 Desenvolvimento:
 ```bash
@@ -186,12 +203,15 @@ npm run gerar-dados  # (re)gera os 36 PDFs fictícios + dados/config.json
 
 ### Dados de demonstração (portfólio)
 
-`scripts/gerar-dados-ficticios.mjs` gera **3 anos (36 meses, 2023–2025)** de
-mapas de produção fictícios de uma metalúrgica imaginária — **130 produtos** em
-**10 famílias**, mapeados a **3 supervisores** — escrevendo os PDFs no mesmo
-formato que o parser lê e o `dados/config.json` já preenchido. A geração é
-**determinística** (PRNG semeado) e a variação é realista: base por produto ×
-**sazonalidade** mensal × **tendência** anual × ruído. Nenhum dado real é usado.
+O app é uma solução real para a **Indústria de Forjados São Romão** (ver §1).
+Para publicar como portfólio **sem expor a produção real**, este repositório usa
+um conjunto de dados fictício: `scripts/gerar-dados-ficticios.mjs` gera **3 anos
+(36 meses, 2023–2025)** de mapas de produção **inventados** (com um nome de
+empresa genérico nos PDFs) — **130 produtos** em **10 famílias**, mapeados a
+**3 supervisores** — escrevendo os PDFs no mesmo formato que o parser lê e o
+`dados/config.json` já preenchido. A geração é **determinística** (PRNG semeado)
+e a variação é realista: base por produto × **sazonalidade** mensal ×
+**tendência** anual × ruído. Nenhum dado real de produção é usado.
 
 ## 12. Decisões e pontos de atenção
 
@@ -222,6 +242,7 @@ formato que o parser lê e o `dados/config.json` já preenchido. A geração é
    de meses (grade 12) com atalhos trimestre/semestre, comparativos
    (matriz por mês, variação), linguagem simples (usuário final ~55 anos).
 9. **Produtos em ordem crescente por código**; páginas em **largura total**
-   (responsivas só para monitores); botão **Abrir pasta**; **`INICIAR.bat`**
-   como executável (sobe o servidor, abre o navegador, desliga ao fechar).
+   (responsivas só para monitores).
+10. *(Removidos depois)* o botão **Abrir pasta** e o atalho **`INICIAR.bat`** —
+    o app é iniciado pelos comandos `npm` (ver §11), continuando 100% offline.
 ```

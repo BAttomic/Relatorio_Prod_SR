@@ -21,6 +21,17 @@ body {
   @apply bg-slate-50 text-slate-800 antialiased;
 }
 
+/* Sidebar escondida: abre espaço à esquerda para o botão flutuante que a traz
+   de volta não cobrir o conteúdo. (classe alternada pela Sidebar) */
+body.sb-oculta main {
+  padding-left: 3.5rem;
+}
+@media print {
+  body.sb-oculta main {
+    padding-left: 0;
+  }
+}
+
 /* Scrollbar discreta */
 ::-webkit-scrollbar {
   width: 10px;

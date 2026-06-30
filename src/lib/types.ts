@@ -53,6 +53,9 @@ export interface Supervisor {
 /** Mapa COD -> id do supervisor. */
 export type MapaSupervisores = Record<string, string>;
 
+/** Mapa COD -> nome da família/categoria do produto (ex.: "Flanges"). */
+export type MapaFamilias = Record<string, string>;
+
 /** Resultado bruto da etapa de parsing (antes de virar RelatorioImportado). */
 export interface ResultadoParse {
   titulo: string;

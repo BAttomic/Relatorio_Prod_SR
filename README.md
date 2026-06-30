@@ -1,35 +1,39 @@
-# Relatórios de Produção (offline)
+# Relatórios de Produção — Ferramentas São Romão (offline)
 
-App **100% offline** que usa os PDFs de produção de uma pasta como **fonte de
-dados**, deixa você definir o **supervisor** de cada produto e gera análises.
-Roda localmente, sem internet.
+Solução **real** criada para a **Indústria de Forjados São Romão** (*Ferramentas
+São Romão* — Dom Silvério/MG), fabricante de ferramentas forjadas. O gerente de
+produção precisava **ler os relatórios de produção (PDF)** e **apresentá-los**;
+o app faz isso: usa os PDFs de uma pasta como **fonte de dados**, mapeia cada
+produto a um **supervisor**, gera as análises e ainda tem um **modo
+apresentação**. Tudo **100% offline**, num servidor local, sem internet.
 
-> Descrição técnica completa em **[DESCRICAO.md](./DESCRICAO.md)**.
+> Para publicar como portfólio, o repositório traz um **conjunto de dados
+> fictício** (números e produtos inventados) — nenhum dado real de produção da
+> empresa é exposto. Descrição técnica completa em **[DESCRICAO.md](./DESCRICAO.md)**.
 
-## Como abrir (fácil)
+## Como abrir
 
-Dê **dois cliques em `INICIAR.bat`**. Ele prepara tudo na primeira vez, abre o
-programa no seu navegador e mantém o servidor rodando. **Para desligar, é só
-fechar a janela preta.**
-
-> Precisa ter o [Node.js](https://nodejs.org) instalado uma vez na máquina.
-
-## Como rodar (desenvolvimento)
+O app roda **100% offline**, num servidor Node local (sem internet). Só precisa
+do [Node.js](https://nodejs.org) instalado uma vez na máquina.
 
 ```bash
-npm install
-npm run dev
+npm install            # só na 1ª vez
+npm run build          # só na 1ª vez (ou após atualizar o código)
+npm start              # sobe o app; deixe a janela aberta enquanto usa
 ```
 
-Abra **http://localhost:3000**. (Produção local: `npm run build && npm start`.)
+Abra **http://localhost:3000**. Para desligar, feche a janela do terminal
+(Ctrl+C).
+
+> **Desenvolvimento:** `npm run dev` (recompila a cada alteração).
 
 ## Dados de demonstração (portfólio)
 
-Este repositório já vem com **3 anos de dados fictícios** (36 PDFs, 2023–2025) de
-uma metalúrgica imaginária, para você abrir o app e explorar sem precisar de
-arquivos reais. Tudo é gerado por um único script, com produtos de indústria
-organizados em **famílias**, números variados e variação realista (sazonalidade
-mensal + tendência anual):
+Para mostrar o app publicamente **sem expor a produção real** da São Romão, o
+repositório vem com **3 anos de dados fictícios** (36 PDFs, 2023–2025): produtos,
+códigos e números **inventados** (e um nome de empresa genérico nos PDFs), porém
+com a **mesma lógica** do negócio — produtos de indústria em **famílias**,
+números variados e variação realista (sazonalidade mensal + tendência anual):
 
 ```bash
 npm run gerar-dados   # recria relatorios/*.pdf + dados/config.json (determinístico)
@@ -50,21 +54,29 @@ Na pasta **`relatorios/`** (dentro do projeto). Nome no padrão
 
 ## Como funciona
 
+As telas ficam no **menu lateral** (em ordem alfabética). O menu é fixo e pode
+ser **escondido/mostrado** pelo botão no topo — a escolha fica salva.
+
+- **Apresentação** — modo tela cheia (deck) para reuniões.
 - **Arquivos** — mostra os PDFs lidos e confere cada um de duas formas:
   - **Total**: soma dos itens × `TOTAL PRODUZIDO NO PERÍODO` impresso no PDF.
   - **Nome**: mês/ano do arquivo × período (2ª linha) do PDF.
-- **Supervisores** — cadastre os nomes (CRUD).
 - **Produtos** — marque produtos e atribua um supervisor (individual ou em
   lote). O app avisa enquanto houver **produto sem supervisor**.
-- **Relatórios** — produção por supervisor, por produto e consolidado de vários
-  meses; exporte CSV ou imprima.
+- **Relatórios** — escolha o período (padrão: **últimos 12 meses**) e veja KPIs,
+  **evolução** mensal, **sazonalidade**, **mapa de calor** mês × ano, produção
+  **por supervisor** e **por família**, ranking de produtos e variações; exporte
+  **CSV** ou **imprima em PDF**.
+- **Supervisores** — cadastre os nomes (CRUD).
+
+> A página inicial (`/`) abre direto nos **Relatórios**.
 
 ## Onde ficam os dados
 
 - PDFs: pasta `relatorios/` (a fonte).
-- Supervisores + atribuições: **`dados/config.json`** (no disco). É só copiar
-  esse arquivo para fazer backup ou migrar de máquina. Nada fica preso ao
-  navegador.
+- Supervisores, atribuições e famílias dos produtos: **`dados/config.json`** (no
+  disco). É só copiar esse arquivo para fazer backup ou migrar de máquina. Nada
+  fica preso ao navegador.
 
 ## Verificar a leitura dos PDFs
 

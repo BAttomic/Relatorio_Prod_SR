@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import type {
+  MapaFamilias,
   MapaSupervisores,
   RelatorioImportado,
   Supervisor,
@@ -37,6 +38,8 @@ interface StoreCtx {
 
   supervisores: Supervisor[];
   mapa: MapaSupervisores;
+  /** Mapa COD -> nome da família (cadastro read-only, vindo do config.json). */
+  familias: MapaFamilias;
   relatorios: RelatorioImportado[];
   produtosConhecidos: ProdutoConhecido[];
   produtosSemSupervisor: ProdutoConhecido[];
@@ -69,6 +72,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [supervisores, setSupervisores] = useState<Supervisor[]>([]);
   const [mapa, setMapa] = useState<MapaSupervisores>({});
+  const [familias, setFamilias] = useState<MapaFamilias>({});
   const [relatorios, setRelatorios] = useState<RelatorioImportado[]>([]);
 
   async function recarregarDados() {
@@ -88,6 +92,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ]);
         setSupervisores(cfg.supervisores ?? []);
         setMapa(cfg.mapa ?? {});
+        setFamilias(cfg.familias ?? {});
         setRelatorios(dados.relatorios ?? []);
         setDir(dados.dir ?? "");
         setPastaExiste(Boolean(dados.existe));
@@ -230,6 +235,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     pastaExiste,
     supervisores,
     mapa,
+    familias,
     relatorios,
     produtosConhecidos,
     produtosSemSupervisor,
