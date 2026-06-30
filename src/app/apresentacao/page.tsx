@@ -465,12 +465,11 @@ export default function ApresentacaoPage() {
         </div>
       )}
 
-      {/* corpo do slide (clique avança; setas navegam).
+      {/* corpo do slide (navegação só pelas setas do teclado).
           Ancorado no topo e preenchendo a altura: o conteúdo NÃO é centralizado
           verticalmente (evita o layout "pular" entre slides) e cada slide cresce
           para ocupar o espaço livre (flex-1) — assim não sobra buraco nem corta. */}
-      <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 pb-3 flex flex-col"
-        onClick={(e) => { if (e.target === e.currentTarget) prox(); }}>
+      <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 pb-3 flex flex-col">
         <div key={clampedIdx} className={`w-full max-w-[1600px] mx-auto flex-1 min-h-0 flex flex-col ${slide?.full ? "justify-center" : ""}`}>
           {slide?.render()}
         </div>
@@ -1135,7 +1134,7 @@ function SlideFamiliasCmp({ stats, cmp, sel, setSel }: { stats: Stats; cmp: NonN
           <span className="flex items-center gap-1.5 text-slate-300"><span className="w-3.5 h-2.5 rounded-sm" style={{ background: "#34d399" }} /> B · {cmp.lblB}</span>
         </div>
       </div>
-      <div className="grid lg:grid-cols-2 gap-6 flex-1 min-h-0">
+      <div className="grid lg:grid-cols-[1fr_2fr] gap-6 flex-1 min-h-0">
         {/* lista compacta de TODAS as famílias, com rolagem local (estilo Top produtos) */}
         <div className="flex flex-col gap-1.5 min-h-0 overflow-y-auto aprez-scroll pr-1">
           {merged.map((x) => {
@@ -1558,10 +1557,15 @@ function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = 
 }) {
   const { show, hide } = useTip();
   const n = Math.max(rotulos.length, 1);
-  const W = Math.max(640, n * 130), H = 330, PL = 70, PR = 20, PT = 52, PB = 40;
-  const cW = W - PL - PR, cH = H - PT - PB;
-  const max = Math.max(1, ...serieA, ...serieB);
+  const maxLabelLen = Math.max(1, ...rotulos.map((l) => l.length));
+  const W = Math.max(640, n * 130), H = 330, PL = 70, PR = 20, PT = 52;
+  const cW = W - PL - PR;
   const slot = cW / n, barW = Math.min(slot * 0.3, 46), gap = 6;
+  // rótulos de data na diagonal quando não cabem lado a lado (evita sobreposição)
+  const diag = maxLabelLen * 14 * 0.58 > slot;
+  const PB = diag ? 72 : 40;
+  const cH = H - PT - PB;
+  const max = Math.max(1, ...serieA, ...serieB);
   const cx = (i: number) => PL + i * slot + slot / 2;
   const yb = (v: number) => PT + cH * (1 - v / max);
   return (
@@ -1585,7 +1589,8 @@ function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = 
           <text x={xa + barW / 2} y={yb(a) - 7} textAnchor="middle" fontSize={12} fontWeight={700} fill="#cbd5e1" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(a)}</text>
           <text x={xb + barW / 2} y={yb(b) - 7} textAnchor="middle" fontSize={12} fontWeight={700} fill="#fff" opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .6s" }}>{fmtK(b)}</text>
           {pct !== null && <text x={cx(i)} y={26} textAnchor="middle" fontSize={13} fontWeight={800} fill={pct >= 0 ? "#34d399" : "#f87171"} opacity={grown ? 1 : 0} style={{ transition: "opacity .5s .8s" }}>{pct >= 0 ? "▲" : "▼"} {formatPercent(Math.abs(pct))}</text>}
-          <text x={cx(i)} y={PT + cH + 24} textAnchor="middle" fontSize={14} fill="#94a3b8" fontWeight={600}>{l}</text>
+          <text x={cx(i)} y={PT + cH + (diag ? 16 : 24)} textAnchor={diag ? "end" : "middle"} fontSize={diag ? 13 : 14} fill="#94a3b8" fontWeight={600}
+            transform={diag ? `rotate(-40 ${cx(i)} ${PT + cH + 16})` : undefined}>{l}</text>
           <rect x={cx(i) - slot / 2} y={PT} width={slot} height={cH} fill="transparent" style={{ cursor: "pointer" }}
             onMouseMove={(e) => show({ titulo: l, linhas: [{ k: "Período A", v: `${formatNumero(a)} pç`, cor: corA }, { k: "Período B", v: `${formatNumero(b)} pç`, cor: corB }, ...(pct !== null ? [{ k: "B vs A", v: `${pct >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(pct))}`, cor: pct >= 0 ? "#34d399" : "#f87171" }] : [])] }, e.clientX, e.clientY)} onMouseLeave={hide} />
         </g>;
@@ -1730,7 +1735,7 @@ function SlideFamilias({ stats, mesesSel, anosMultiplos, sel, setSel }: {
         <strong className="text-slate-200">{familias.length}</strong> famílias agrupadas a partir de <strong className="text-slate-200">{skus}</strong> variações (SKUs) — clique numa família para detalhar.
       </p>
 
-      <div className="grid lg:grid-cols-2 gap-6 flex-1 min-h-0">
+      <div className="grid lg:grid-cols-[1fr_2fr] gap-6 flex-1 min-h-0">
         {/* ranking de TODAS as famílias (clicável, com rolagem local) */}
         <div className="flex flex-col gap-1.5 min-h-0 overflow-y-auto aprez-scroll pr-1">
           {familias.map((f, i) => {
