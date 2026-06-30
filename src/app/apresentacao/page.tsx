@@ -470,7 +470,7 @@ export default function ApresentacaoPage() {
           verticalmente (evita o layout "pular" entre slides) e cada slide cresce
           para ocupar o espaço livre (flex-1) — assim não sobra buraco nem corta. */}
       <main className="relative flex-1 min-h-0 overflow-hidden px-8 md:px-16 lg:px-24 pb-3 flex flex-col">
-        <div key={clampedIdx} className={`w-full max-w-[1600px] mx-auto flex-1 min-h-0 flex flex-col ${slide?.full ? "justify-center" : ""}`}>
+        <div key={clampedIdx} className={`w-full flex-1 min-h-0 flex flex-col ${slide?.full ? "max-w-[1600px] mx-auto justify-center" : ""}`}>
           {slide?.render()}
         </div>
       </main>
@@ -1613,9 +1613,12 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
       .sort((x, y) => (x === SEM ? 1 : y === SEM ? -1 : (tot.get(y) ?? 0) - (tot.get(x) ?? 0)));
   }, [mesesA, mesesB, mapa]);
 
-  // agrupamento automático p/ legibilidade: no máx ~9 barras por painel
+  // agrupamento manual de barras (1M = sem agrupar). O gráfico comporta 24 colunas sem problema.
   const nMax = Math.max(mesesA.length, mesesB.length);
-  const k = nMax <= 9 ? 1 : Math.ceil(nMax / 9);
+  const opcoesK = [1, 2, 3, 6].filter((o) => o === 1 || nMax >= o * 2);
+  const [kManual, setKManual] = useState(1);
+  const k = opcoesK.includes(kManual) ? kManual : 1;
+  const proxK = () => setKManual(opcoesK[(opcoesK.indexOf(k) + 1) % opcoesK.length]);
   const bucketize = (arr: MesInfo[]) => { const g: MesInfo[][] = []; for (let i = 0; i < arr.length; i += k) g.push(arr.slice(i, i + k)); return g; };
   const rotG = (g: MesInfo[]) => k === 1 ? nomeMesAbrev(g[0].mes) : `${nomeMesAbrev(g[0].mes)}–${nomeMesAbrev(g[g.length - 1].mes)}`;
   const segOf = (grupos: MesInfo[][]) => sup !== "todos"
@@ -1663,7 +1666,13 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
           <option value="todos" style={{ background: "#0f1629" }}>Todos os supervisores</option>
           {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
         </select>
-        <span className="text-xs text-slate-500">{supLabel}{k > 1 ? ` · barras agrupadas (${k}M) p/ legibilidade` : ""}</span>
+        {opcoesK.length > 1 && (
+          <button onClick={proxK} title="Agrupar barras por período (clique para alternar)"
+            className="aprez-ctrl h-9 px-4 gap-2 !rounded-full text-sm font-bold" style={{ color: "#fff", borderColor: "var(--aprez-accent)" }}>
+            <span style={{ color: "var(--aprez-accent)" }}>⤢</span> Agrupar: {k}M
+          </button>
+        )}
+        <span className="text-xs text-slate-500">{supLabel}</span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 md:gap-5 mb-5 shrink-0">
