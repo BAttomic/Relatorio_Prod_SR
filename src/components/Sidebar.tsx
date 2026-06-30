@@ -1,5 +1,8 @@
 "use client";
 
+// Navegação lateral fixa (oculta na impressão). Destaca a rota ativa e mostra,
+// em badge/rodapé, a contagem de produtos sem supervisor e o estado de gravação.
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStore } from "./Store";

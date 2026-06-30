@@ -1,5 +1,8 @@
 "use client";
 
+// Tela Início (`/`): visão geral — KPIs, alertas de pendência/conferência e
+// produção por supervisor (incluindo a linha "Sem supervisor").
+
 import Link from "next/link";
 import { useStore } from "@/components/Store";
 import { StatCard, Alerta } from "@/components/ui";

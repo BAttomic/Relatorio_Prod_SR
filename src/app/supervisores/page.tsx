@@ -1,5 +1,8 @@
 "use client";
 
+// Tela Supervisores (`/supervisores`): CRUD de supervisores (criar, renomear,
+// trocar cor, excluir). Supervisor é só um nome + cor, sem cadastro/login.
+
 import { useState } from "react";
 import { useStore } from "@/components/Store";
 import { CORES_PADRAO } from "@/lib/format";

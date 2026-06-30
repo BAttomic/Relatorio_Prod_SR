@@ -1,5 +1,8 @@
 "use client";
 
+// Tela Arquivos (`/arquivos`): lista os PDFs da pasta-fonte com as duas
+// conferências (total e nome×período), e permite enviar, baixar e remover PDFs.
+
 import { useRef, useState } from "react";
 import { useStore } from "@/components/Store";
 import { StatCard, Alerta } from "@/components/ui";

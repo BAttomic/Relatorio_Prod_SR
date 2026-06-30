@@ -1,3 +1,5 @@
+// Layout raiz (App Router): envolve todas as telas com o StoreProvider (estado
+// global) e a Sidebar fixa. `lang="pt-BR"` e CSS global ficam aqui.
 import type { Metadata } from "next";
 import "./globals.css";
 import { StoreProvider } from "@/components/Store";

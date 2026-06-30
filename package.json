@@ -7,7 +7,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "verificar": "node scripts/verificar-parse.mjs"
+    "verificar": "node scripts/verificar-parse.mjs",
+    "gerar-dados": "node scripts/gerar-dados-ficticios.mjs"
   },
   "dependencies": {
     "next": "14.2.5",

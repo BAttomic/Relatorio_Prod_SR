@@ -23,14 +23,30 @@ npm run dev
 
 Abra **http://localhost:3000**. (Produção local: `npm run build && npm start`.)
 
+## Dados de demonstração (portfólio)
+
+Este repositório já vem com **3 anos de dados fictícios** (36 PDFs, 2023–2025) de
+uma metalúrgica imaginária, para você abrir o app e explorar sem precisar de
+arquivos reais. Tudo é gerado por um único script, com produtos de indústria
+organizados em **famílias**, números variados e variação realista (sazonalidade
+mensal + tendência anual):
+
+```bash
+npm run gerar-dados   # recria relatorios/*.pdf + dados/config.json (determinístico)
+```
+
+> Os números são reproduzíveis (semente fixa): rodar de novo gera exatamente os
+> mesmos dados. Veja `scripts/gerar-dados-ficticios.mjs`.
+
 ## Onde colocar os PDFs
 
 Na pasta **`relatorios/`** (dentro do projeto). Nome no padrão
 **`PRODUÇÃO <mês> <ano>.pdf`** — ex.: `PRODUÇÃO MAI 26.pdf`.
 
-> Na tela **Arquivos**, o botão **📂 Abrir pasta** abre essa pasta no Windows
-> (criando-a se preciso) — é só jogar os PDFs lá e clicar em **Atualizar**.
-> (Dá para apontar outra pasta com a variável `RELATORIOS_DIR`.)
+> Na tela **Arquivos** você **envia PDFs** pelo botão *Enviar PDF(s)* (ou solta
+> os arquivos direto na pasta `relatorios/` e clica em **Atualizar**). Também dá
+> para **baixar** ou **remover** cada PDF pela própria tela, e apontar outra
+> pasta com a variável `RELATORIOS_DIR`.
 
 ## Como funciona
 

@@ -18,9 +18,12 @@ Segurança **não** é prioridade (uso local, uma única pessoa).
 
 ## 2. Arquitetura (resumo)
 
-- **Fonte de dados = pasta de PDFs.** Não há "importar/salvar". Ao abrir o app,
-  o **servidor** lê a pasta, faz o parsing de cada PDF (Node + pdf.js) e entrega
-  os dados prontos via `GET /api/dados`. Botão *Atualizar* relê a pasta.
+- **Fonte de dados = pasta de PDFs.** Ao abrir o app, o **servidor** lê a pasta,
+  faz o parsing de cada PDF (Node + pdf.js) e entrega os dados prontos via
+  `GET /api/dados`. Botão *Atualizar* relê a pasta. A tela *Arquivos* permite
+  **enviar** (`POST /api/upload`), **baixar** (`GET /api/arquivo`) e **remover**
+  (`DELETE /api/upload`) PDFs — mas a pasta continua sendo a única "verdade":
+  nada é guardado em banco.
 - **Configuração = arquivo no disco** (`dados/config.json`): supervisores e o
   mapa produto→supervisor. Lido/gravado por `GET/POST /api/config`. **Não usa
   localStorage** — assim não se perde ao trocar de navegador e não precisa
@@ -62,9 +65,9 @@ O parser (`src/lib/parseCore.ts`):
 4. **Soma as produções e compara com o `TOTAL PRODUZIDO NO PERÍODO` impresso.**
    Igual → `conferido = true` (selo verde). Diferente → selo vermelho + aviso.
 
-> Validado nos 5 PDFs reais (`npm run verificar`):
-> JAN 275.737 · FEV 311.354 · MAR 404.528 · ABR 392.241 · MAI 401.736 — todos
-> com calculado == impresso (consolidado: 1.785.596).
+> Validado pelos PDFs da pasta (`npm run verificar`): para cada arquivo,
+> calculado == impresso. Os 36 PDFs fictícios de demonstração (2023–2025)
+> conferem todos.
 
 ### 4.2. Conferência nome × período
 Mês/ano do **nome** (`PRODUÇÃO MAI 26`) × **período** da 2ª linha (`01/05/2026`).
@@ -93,7 +96,8 @@ Resolução em `src/lib/server/relatoriosDir.ts` — usa a 1ª que **existe e te
 - **Início (`/`)**: visão geral (cards, alertas de pendência/conferência,
   produção por supervisor, onde os dados ficam).
 - **Arquivos (`/arquivos`)**: lista os PDFs da pasta-fonte, com as 2
-  conferências por arquivo e botão *Atualizar* (relê a pasta).
+  conferências por arquivo; botões *Atualizar* (relê a pasta), *Enviar PDF(s)*
+  (upload), além de *baixar*/*remover* por arquivo.
 - **Produtos (`/produtos`)**: tabela de todos os produtos; **checkbox** +
   atribuição em lote, atribuição individual por linha, busca/filtros; aplica a
   regra "sem supervisor".
@@ -108,7 +112,9 @@ Resolução em `src/lib/server/relatoriosDir.ts` — usa a 1ª que **existe e te
 relatorios_pai/
 ├─ relatorios/                 # FONTE: PDFs (PRODUÇÃO <mês> <ano>.pdf)
 ├─ dados/config.json           # CONFIG: supervisores + mapa (gerado pelo app)
-├─ scripts/verificar-parse.mjs # valida o parser contra os PDFs reais
+├─ scripts/
+│  ├─ verificar-parse.mjs      # valida o parser contra os PDFs da pasta
+│  └─ gerar-dados-ficticios.mjs# gera os 36 PDFs de demonstração + config.json
 ├─ src/
 │  ├─ app/
 │  │  ├─ layout.tsx            # layout + StoreProvider + Sidebar
@@ -117,9 +123,12 @@ relatorios_pai/
 │  │  ├─ produtos/page.tsx
 │  │  ├─ supervisores/page.tsx
 │  │  ├─ relatorios/page.tsx
+│  │  ├─ apresentacao/page.tsx
 │  │  └─ api/
 │  │     ├─ dados/route.ts     # lê+parseia a pasta (cache por mtime)
-│  │     └─ config/route.ts    # GET/POST do config.json
+│  │     ├─ config/route.ts    # GET/POST do config.json
+│  │     ├─ upload/route.ts    # POST envia / DELETE remove um PDF
+│  │     └─ arquivo/route.ts   # GET baixa um PDF da pasta
 │  ├─ components/
 │  │  ├─ Store.tsx             # contexto global (consome as APIs)
 │  │  ├─ Sidebar.tsx
@@ -143,6 +152,9 @@ relatorios_pai/
   traz itens, totais, `conferido`, `nomeConferido`, `competencia`, `avisos`.
 - `GET /api/config` → `{ supervisores, mapa }` (de `dados/config.json`).
 - `POST /api/config` (body `{ supervisores, mapa }`) → grava o arquivo.
+- `POST /api/upload` (multipart `arquivos`) → salva PDFs na pasta (rejeita mapas
+  consolidados/multi-mês). `DELETE /api/upload` (body `{ nome }`) → remove um PDF.
+- `GET /api/arquivo?nome=...` → baixa um PDF da pasta (download).
 
 ## 10. Modelo de dados
 
@@ -169,10 +181,17 @@ npm run dev          # http://localhost:3000
 # ou produção local:
 npm run build && npm start
 npm run verificar    # confere a leitura de todos os PDFs da pasta
+npm run gerar-dados  # (re)gera os 36 PDFs fictícios + dados/config.json
 ```
 
-Botão **📂 Abrir pasta** (tela Arquivos) → `POST /api/abrir-pasta` cria (se
-preciso) e abre a pasta de PDFs no Explorer (`explorer.exe`/`open`/`xdg-open`).
+### Dados de demonstração (portfólio)
+
+`scripts/gerar-dados-ficticios.mjs` gera **3 anos (36 meses, 2023–2025)** de
+mapas de produção fictícios de uma metalúrgica imaginária — **130 produtos** em
+**10 famílias**, mapeados a **3 supervisores** — escrevendo os PDFs no mesmo
+formato que o parser lê e o `dados/config.json` já preenchido. A geração é
+**determinística** (PRNG semeado) e a variação é realista: base por produto ×
+**sazonalidade** mensal × **tendência** anual × ruído. Nenhum dado real é usado.
 
 ## 12. Decisões e pontos de atenção
 

@@ -1,5 +1,9 @@
 "use client";
 
+// Tela Relatórios (`/relatorios`): escolhe 1 mês ou o consolidado de vários,
+// com cards, produção por supervisor, top produtos, comparativos entre meses e
+// exportação (CSV / impressão A4).
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/Store";

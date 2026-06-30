@@ -1,29 +1,9 @@
 "use client";
 
-import { formatNumero } from "@/lib/format";
-import type { Supervisor } from "@/lib/types";
+// Componentes de UI reutilizáveis e sem estado (apresentação pura):
+// StatCard, EmptyState e Alerta.
 
-export function PageHeader({
-  titulo,
-  subtitulo,
-  acoes,
-}: {
-  titulo: string;
-  subtitulo?: string;
-  acoes?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 mb-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">{titulo}</h1>
-        {subtitulo && (
-          <p className="text-sm text-slate-500 mt-0.5">{subtitulo}</p>
-        )}
-      </div>
-      {acoes && <div className="flex items-center gap-2 shrink-0">{acoes}</div>}
-    </div>
-  );
-}
+import { formatNumero } from "@/lib/format";
 
 export function StatCard({
   rotulo,
@@ -48,27 +28,6 @@ export function StatCard({
       </div>
       {hint && <div className={`text-xs mt-1 ${destaque ? "text-slate-500" : "text-slate-400"}`}>{hint}</div>}
     </div>
-  );
-}
-
-export function SupervisorBadge({
-  supervisor,
-}: {
-  supervisor: Supervisor | null;
-}) {
-  if (!supervisor) {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 text-xs font-semibold px-3 py-1 border border-red-100">
-        <span className="w-2 h-2 rounded-full bg-red-500" />
-        Sem supervisor
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold px-3 py-1 border border-slate-200">
-      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: supervisor.cor }} />
-      {supervisor.nome}
-    </span>
   );
 }
 

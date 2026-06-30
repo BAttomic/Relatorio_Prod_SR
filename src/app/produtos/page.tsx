@@ -1,5 +1,9 @@
 "use client";
 
+// Tela Produtos (`/produtos`): lista todos os produtos (ordem crescente por
+// código) com busca/filtros, atribuição de supervisor individual e em lote
+// (checkbox), e destaque para os que estão sem supervisor.
+
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/Store";
