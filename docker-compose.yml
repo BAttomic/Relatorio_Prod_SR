@@ -8,9 +8,11 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Persistência via bind mount na pasta 'files' que o Dokploy gerencia e faz
+    # backup (../files aponta p/ /etc/dokploy/compose/<app>/files no host).
     volumes:
-      - vol-sr-dados:/app/dados
-      - vol-sr-relatorios:/app/relatorios
+      - ../files/dados:/app/dados
+      - ../files/relatorios:/app/relatorios
     networks:
       - dokploy-network
     labels:
@@ -25,10 +27,6 @@ services:
       # Basic Auth (usuário: smurf). Trocar senha = gerar novo hash apr1 e escapar $ como $$.
       - traefik.http.routers.sr.middlewares=sr-auth
       - traefik.http.middlewares.sr-auth.basicauth.users=smurf:$$apr1$$s6eMV7Z4$$gAyX/g1iie9P8z10uPIiC.
-
-volumes:
-  vol-sr-dados:
-  vol-sr-relatorios:
 
 networks:
   dokploy-network:
