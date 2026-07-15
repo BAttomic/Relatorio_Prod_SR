@@ -24,9 +24,9 @@ services:
       - traefik.http.routers.sr.tls.certresolver=letsencrypt
       - traefik.http.routers.sr.service=sr
       - traefik.http.services.sr.loadbalancer.server.port=3000
-      # Basic Auth (usuário: smurf). Trocar senha = gerar novo hash apr1 e escapar $ como $$.
+      # Basic Auth (usuário: sergio). Trocar senha = gerar novo hash apr1 e escapar $ como $$.
       - traefik.http.routers.sr.middlewares=sr-auth
-      - traefik.http.middlewares.sr-auth.basicauth.users=smurf:$$apr1$$s6eMV7Z4$$gAyX/g1iie9P8z10uPIiC.
+      - traefik.http.middlewares.sr-auth.basicauth.users=sergio:$$apr1$$IaZ4mNPr$$VRzOagzz6YQg.NoupWN5z/
 
 networks:
   dokploy-network:
