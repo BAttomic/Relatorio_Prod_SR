@@ -1,0 +1,35 @@
+# sr.battomic.com — Relatórios de Produção (SR). Next.js standalone, sem banco.
+# Buildado do repo pelo Dokploy (provider GitHub, branch master).
+# Persistência em volumes: dados/ (config.json) e relatorios/ (PDFs).
+
+services:
+  relatorios-sr:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    volumes:
+      - vol-sr-dados:/app/dados
+      - vol-sr-relatorios:/app/relatorios
+    networks:
+      - dokploy-network
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.sr.rule=Host(`sr.battomic.com`)
+      - traefik.http.routers.sr.entrypoints=websecure
+      - traefik.http.routers.sr.tls=true
+      - traefik.http.routers.sr.tls.certresolver=letsencrypt
+      - traefik.http.routers.sr.service=sr
+      - traefik.http.services.sr.loadbalancer.server.port=3000
+      # Basic Auth (usuário: sr). Trocar senha = gerar novo hash apr1 e escapar $ como $$.
+      - traefik.http.routers.sr.middlewares=sr-auth
+      - traefik.http.middlewares.sr-auth.basicauth.users=sr:$$apr1$$bFrnBWbB$$QTNskwx60duTFUnKnogSV1
+
+volumes:
+  vol-sr-dados:
+  vol-sr-relatorios:
+
+networks:
+  dokploy-network:
+    external: true
