@@ -13,11 +13,13 @@ services:
     volumes:
       - ../files/dados:/app/dados
       - ../files/relatorios:/app/relatorios
-    networks:
-      - dokploy-network
+    mem_limit: 512m
+    # Rede: "Isolated Deployment" ligado no Dokploy. Ele cria a rede outros-clientesr-nwcba8
+    # (= appName), põe o serviço nela e conecta o Traefik. O app NÃO fica na dokploy-network
+    # (não enxerga os outros apps, o painel nem o banco do Dokploy).
     labels:
       - traefik.enable=true
-      - traefik.docker.network=dokploy-network
+      - traefik.docker.network=outros-clientesr-nwcba8
       - traefik.http.routers.sr.rule=Host(`sr.battomic.com`)
       - traefik.http.routers.sr.entrypoints=websecure
       - traefik.http.routers.sr.tls=true
@@ -27,7 +29,3 @@ services:
       # Basic Auth (usuário: sergio). Trocar senha = gerar novo hash apr1 e escapar $ como $$.
       - traefik.http.routers.sr.middlewares=sr-auth
       - traefik.http.middlewares.sr-auth.basicauth.users=sergio:$$apr1$$IaZ4mNPr$$VRzOagzz6YQg.NoupWN5z/
-
-networks:
-  dokploy-network:
-    external: true
