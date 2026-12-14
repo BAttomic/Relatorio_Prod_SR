@@ -9,6 +9,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/Store";
 import { criarDimensao, type Dimensao } from "@/lib/dimensoes";
+import { familiaDoProduto } from "@/lib/familia";
 import { EmptyState } from "@/components/ui";
 import { formatNumero, formatPercent } from "@/lib/format";
 import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia";
@@ -57,11 +58,6 @@ function fmtK(n: number): string {
   if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
   return formatNumero(n);
 }
-/** Família do produto: usa o cadastro; sem ele, cai na 1ª palavra do nome. */
-function primeiraPalavra(nome: string): string {
-  return nome.trim().split(/\s+/)[0] || "—";
-}
-
 const IcoDownload = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
@@ -191,7 +187,8 @@ export default function RelatoriosPage() {
   const porFamilia = useMemo(() => {
     const m = new Map<string, number>();
     for (const p of calc.produtos) {
-      const fam = familias[p.cod]?.trim() || primeiraPalavra(p.produto);
+      // Família: usa o cadastro; sem ele, a regra pelo nome (igual à Apresentação).
+      const fam = familias[p.cod]?.trim() || familiaDoProduto(p.produto);
       m.set(fam, (m.get(fam) ?? 0) + p.total);
     }
     return Array.from(m, ([nome, total]) => ({ nome, total })).sort((a, b) => b.total - a.total);

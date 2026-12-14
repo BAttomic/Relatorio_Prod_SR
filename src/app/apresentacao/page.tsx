@@ -12,6 +12,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/Store";
 import { criarDimensao, type Dimensao, type Rotulos } from "@/lib/dimensoes";
+import { familiaDoProduto } from "@/lib/familia";
 import { formatNumero, formatPercent } from "@/lib/format";
 import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia";
 import type { RelatorioImportado } from "@/lib/types";
@@ -74,28 +75,10 @@ interface LinhaProduto { cod: string; produto: string; supKey: string; porMes: n
 interface PorMes { info: MesInfo; porSup: Map<string, number>; total: number; }
 interface Familia { nome: string; total: number; variacoes: LinhaProduto[]; porMes: number[]; }
 
-/**
- * Família/base de um produto: trecho inicial do nome até a primeira "variação"
- * (token com dígito — medida/calibre como 1", 3/4, C.01, 08" — ou separador X).
- * Ex.: "DOBRADICA PORTEIRA C.01" → "DOBRADICA PORTEIRA";
- *      "TORQUES ARMADOR 14\" PREMIUM" → "TORQUES ARMADOR".
- */
-function familiaDe(nome: string): string {
-  const toks = nome.trim().split(/\s+/);
-  const out: string[] = [];
-  for (const t of toks) {
-    if (/\d/.test(t)) break;
-    if (t === "X" || t === "-" || t === "–") break;
-    out.push(t);
-  }
-  const base = out.join(" ").replace(/[/\-\s]+$/, "").trim();
-  return base || toks[0] || nome;
-}
-
 function agruparFamilias(produtos: LinhaProduto[], nMeses: number): Familia[] {
   const m = new Map<string, Familia>();
   for (const p of produtos) {
-    const nome = familiaDe(p.produto);
+    const nome = familiaDoProduto(p.produto);
     let f = m.get(nome);
     if (!f) { f = { nome, total: 0, variacoes: [], porMes: Array(nMeses).fill(0) }; m.set(nome, f); }
     f.total += p.total;
