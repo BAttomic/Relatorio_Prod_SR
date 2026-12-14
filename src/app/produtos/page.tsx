@@ -1,8 +1,8 @@
 "use client";
 
 // Tela Produtos (`/produtos`): lista todos os produtos (ordem crescente por
-// código) com busca/filtros, atribuição de supervisor individual e em lote
-// (checkbox), e destaque para os que estão sem supervisor.
+// código) com busca/filtros, atribuição de supervisor e de grupo individual e
+// em lote (checkbox), e destaque para os que estão sem supervisor.
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -12,14 +12,21 @@ import { formatNumero } from "@/lib/format";
 
 type Filtro = "todos" | "sem" | string;
 
+/** Valor do lote que não mexe naquela atribuição. */
+const MANTER = "__manter__";
+
 export default function ProdutosPage() {
   const { produtosConhecidos, produtosSemSupervisor, supervisores, mapa,
-          setSupervisorDoProduto, setSupervisorEmLote, carregado } = useStore();
+          setSupervisorDoProduto, setSupervisorEmLote,
+          produtosSemGrupo, grupos, mapaGrupos, setGrupoDoProduto, setGrupoEmLote,
+          carregado } = useStore();
 
   const [busca, setBusca]         = useState("");
   const [filtro, setFiltro]       = useState<Filtro>("todos");
+  const [filtroGrupo, setFiltroGrupo] = useState<Filtro>("todos");
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
-  const [supLote, setSupLote]     = useState("");
+  const [supLote, setSupLote]     = useState(MANTER);
+  const [grupoLote, setGrupoLote] = useState(MANTER);
   const [ordenarPor, setOrdenarPor] = useState<"cod" | "produto" | "total">("cod");
   const [direcao, setDirecao]     = useState<"asc" | "desc">("asc");
 
@@ -27,11 +34,13 @@ export default function ProdutosPage() {
     const termo = busca.trim().toLowerCase();
     return produtosConhecidos.filter((p) => {
       if (termo && !`${p.cod} ${p.produto}`.toLowerCase().includes(termo)) return false;
-      if (filtro === "todos") return true;
-      if (filtro === "sem")   return !mapa[p.cod];
-      return mapa[p.cod] === filtro;
+      if (filtro === "sem" && mapa[p.cod]) return false;
+      if (filtro !== "todos" && filtro !== "sem" && mapa[p.cod] !== filtro) return false;
+      if (filtroGrupo === "sem" && mapaGrupos[p.cod]) return false;
+      if (filtroGrupo !== "todos" && filtroGrupo !== "sem" && mapaGrupos[p.cod] !== filtroGrupo) return false;
+      return true;
     });
-  }, [produtosConhecidos, busca, filtro, mapa]);
+  }, [produtosConhecidos, busca, filtro, mapa, filtroGrupo, mapaGrupos]);
 
   const ordenados = useMemo(() => {
     const dir = direcao === "asc" ? 1 : -1;
@@ -63,11 +72,15 @@ export default function ProdutosPage() {
 
   function aplicarLote() {
     if (selecionados.size === 0) return;
-    setSupervisorEmLote(Array.from(selecionados), supLote === "" ? null : supLote);
+    if (supLote !== MANTER) setSupervisorEmLote(Array.from(selecionados), supLote === "" ? null : supLote);
+    if (grupoLote !== MANTER) setGrupoEmLote(Array.from(selecionados), grupoLote === "" ? null : grupoLote);
     setSelecionados(new Set());
+    setSupLote(MANTER);
+    setGrupoLote(MANTER);
   }
 
   const pendentes = produtosSemSupervisor.length;
+  const pendentesGrupo = produtosSemGrupo.length;
   const total     = produtosConhecidos.length;
 
   function ThSort({ campo, rotulo, right = false }: { campo: "cod" | "produto" | "total"; rotulo: string; right?: boolean }) {
@@ -105,7 +118,7 @@ export default function ProdutosPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Produtos</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Atribua um supervisor a cada produto. Selecione vários para atribuir em lote.
+            Atribua um supervisor e um grupo a cada produto. Selecione vários para atribuir em lote.
           </p>
         </div>
         <div className="text-sm text-slate-500 shrink-0 tabular-nums">
@@ -134,6 +147,13 @@ export default function ProdutosPage() {
             <Link href="/supervisores" className="underline font-semibold">Cadastrar supervisores</Link> primeiro.
           </Alerta>
         )}
+        {carregado && grupos.length > 0 && pendentesGrupo > 0 && (
+          <Alerta tipo="aviso"
+            acao={<button className="btn-ghost whitespace-nowrap text-sm" onClick={() => setFiltroGrupo("sem")}>Ver sem grupo</button>}>
+            <strong>{pendentesGrupo} de {total} produto{pendentesGrupo > 1 ? "s" : ""} sem grupo.</strong>{" "}
+            Eles aparecem como &ldquo;Sem grupo&rdquo; nos relatórios por grupo.
+          </Alerta>
+        )}
       </div>
 
       {/* Filtros */}
@@ -141,11 +161,20 @@ export default function ProdutosPage() {
         <input className="input md:max-w-xs text-sm" placeholder="Buscar por código ou nome…"
           value={busca} onChange={(e) => setBusca(e.target.value)} />
         <select className="input md:max-w-xs text-sm" value={filtro} onChange={(e) => setFiltro(e.target.value)}>
-          <option value="todos">Todos ({total})</option>
+          <option value="todos">Todos os supervisores</option>
           <option value="sem">Sem supervisor ({pendentes})</option>
           {supervisores.map((s) => (
             <option key={s.id} value={s.id}>
               {s.nome} ({Object.values(mapa).filter((x) => x === s.id).length})
+            </option>
+          ))}
+        </select>
+        <select className="input md:max-w-xs text-sm" value={filtroGrupo} onChange={(e) => setFiltroGrupo(e.target.value)}>
+          <option value="todos">Todos os grupos</option>
+          <option value="sem">Sem grupo ({pendentesGrupo})</option>
+          {grupos.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.nome} ({Object.values(mapaGrupos).filter((x) => x === g.id).length})
             </option>
           ))}
         </select>
@@ -159,10 +188,17 @@ export default function ProdutosPage() {
         <div className="bg-blue-50 rounded-xl border border-blue-200 p-3 mb-3 flex flex-wrap items-center gap-3">
           <span className="text-sm font-semibold text-blue-900">{selecionados.size} selecionado{selecionados.size > 1 ? "s" : ""}</span>
           <select className="input md:max-w-xs text-sm" value={supLote} onChange={(e) => setSupLote(e.target.value)}>
+            <option value={MANTER}>Supervisor: manter</option>
             <option value="">— Sem supervisor —</option>
             {supervisores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
           </select>
-          <button className="btn-primary text-sm" onClick={aplicarLote}>Aplicar</button>
+          <select className="input md:max-w-xs text-sm" value={grupoLote} onChange={(e) => setGrupoLote(e.target.value)}>
+            <option value={MANTER}>Grupo: manter</option>
+            <option value="">— Sem grupo —</option>
+            {grupos.map((g) => <option key={g.id} value={g.id}>{g.nome}</option>)}
+          </select>
+          <button className="btn-primary text-sm disabled:opacity-40 disabled:cursor-not-allowed" onClick={aplicarLote}
+            disabled={supLote === MANTER && grupoLote === MANTER}>Aplicar</button>
           <button className="btn-ghost text-sm" onClick={() => setSelecionados(new Set())}>Limpar seleção</button>
         </div>
       )}
@@ -183,6 +219,7 @@ export default function ProdutosPage() {
                 <ThSort campo="produto" rotulo="Produto" />
                 <ThSort campo="total"   rotulo="Total produzido" right />
                 <th className="py-2 px-3 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-52">Supervisor</th>
+                <th className="py-2 px-3 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-52">Grupo</th>
               </tr>
             </thead>
             <tbody>
@@ -209,12 +246,21 @@ export default function ProdutosPage() {
                         {supervisores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
                       </select>
                     </td>
+                    <td className="py-2 px-3">
+                      <select
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-700 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                        value={mapaGrupos[p.cod] ?? ""}
+                        onChange={(e) => setGrupoDoProduto(p.cod, e.target.value === "" ? null : e.target.value)}>
+                        <option value="">Sem grupo</option>
+                        {grupos.map((g) => <option key={g.id} value={g.id}>{g.nome}</option>)}
+                      </select>
+                    </td>
                   </tr>
                 );
               })}
               {ordenados.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400 text-sm">Nenhum produto encontrado com esse filtro.</td>
+                  <td colSpan={6} className="py-10 text-center text-slate-400 text-sm">Nenhum produto encontrado com esse filtro.</td>
                 </tr>
               )}
             </tbody>

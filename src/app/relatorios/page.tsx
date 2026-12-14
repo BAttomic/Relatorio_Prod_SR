@@ -1,18 +1,23 @@
 "use client";
 
 // Tela Relatórios (`/relatorios`): escolhe 1 mês ou o consolidado de vários,
-// com cards, produção por supervisor, top produtos, comparativos entre meses e
+// com cards, produção por supervisor ou por grupo ("Ver por"), top produtos,
+// comparativos entre meses e
 // exportação (CSV / impressão A4).
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useStore } from "@/components/Store";
+import { VerPorToggle } from "@/components/VerPorToggle";
 import { EmptyState } from "@/components/ui";
 import { formatNumero, formatPercent } from "@/lib/format";
 import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia";
 import type { RelatorioImportado } from "@/lib/types";
 
 const SEM = "__sem__";
+
+/** Rótulos da dimensão escolhida em "Ver por" (supervisor ou grupo). */
+const useRot = () => useStore().dimensao.rot;
 
 interface MesInfo { comp: string; mes: number; ano: number; rel: RelatorioImportado; }
 interface LinhaProduto { cod: string; produto: string; supKey: string; porMes: number[]; total: number; }
@@ -60,7 +65,10 @@ const IcoPresent = () => (
 );
 
 export default function RelatoriosPage() {
-  const { relatorios, supervisores, mapa, familias, carregado } = useStore();
+  const { relatorios, familias, carregado, verPor, dimensao } = useStore();
+  // "supervisores"/"mapa" = cadastro e mapa da dimensão escolhida em "Ver por"
+  // (supervisor ou grupo); o resto da tela não precisa saber qual é.
+  const { lista: supervisores, mapa, rot } = dimensao;
 
   const mesesDisponiveis = useMemo<MesInfo[]>(() => {
     const arr: MesInfo[] = [];
@@ -76,6 +84,8 @@ export default function RelatoriosPage() {
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [buscaProd, setBuscaProd] = useState("");
   const [filtroSupProd, setFiltroSupProd] = useState<string>("todos");
+  // Trocar "Ver por" muda o cadastro: o filtro antigo não vale mais.
+  useEffect(() => { setFiltroSupProd("todos"); }, [verPor]);
   const [consistenciaFiltro, setConsistenciaFiltro] = useState<string>("todos");
   const [ordemProd, setOrdemProd] = useState<"total" | "cod" | "nome">("total");
   const inicializado = useRef(false);
@@ -167,7 +177,7 @@ export default function RelatoriosPage() {
     return { porMes, totalPorSup, totalGeral, chaves, produtos, topProdutos, melhorMesIdx, mediaMensal, slope, variacaoPeriodo, paretoCount, cv };
   }, [mesesSel, mapa]);
 
-  const nomeSup = (k: string) => k === SEM ? "Sem supervisor" : supervisores.find((s) => s.id === k)?.nome ?? "—";
+  const nomeSup = (k: string) => k === SEM ? rot.sem : supervisores.find((s) => s.id === k)?.nome ?? "—";
   const corSup  = (k: string) => k === SEM ? "#ef4444" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8";
 
   // Produção agregada por família (cadastro do config; fallback = 1ª palavra).
@@ -224,7 +234,7 @@ export default function RelatoriosPage() {
   }, [calc.produtos, filtroSupProd, consistenciaFiltro, ordemProd, mesesSel]);
 
   function exportarCSV() {
-    const cab = ["Codigo", "Produto", "Supervisor", ...mesesSel.map((m) => `${nomeMesAbrev(m.mes)}/${m.ano}`), "Total"];
+    const cab = ["Codigo", "Produto", rot.Singular, ...mesesSel.map((m) => `${nomeMesAbrev(m.mes)}/${m.ano}`), "Total"];
     const linhas = [cab];
     for (const p of calc.produtos)
       linhas.push([p.cod, p.produto, nomeSup(p.supKey), ...p.porMes.map(String), String(p.total)]);
@@ -280,6 +290,7 @@ export default function RelatoriosPage() {
             <p className="text-sm text-slate-500 mt-0.5">Selecione o período e exporte em PDF ou CSV.</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <VerPorToggle />
             <Link
               href="/apresentacao"
               className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold bg-brand-600 text-white hover:bg-brand-700 transition-colors shadow-sm">
@@ -378,7 +389,7 @@ export default function RelatoriosPage() {
               <span>·</span>
               <span>{calc.produtos.length} produtos</span>
               <span>·</span>
-              <span>{calc.chaves.filter((k) => k !== SEM).length} supervisores</span>
+              <span>{calc.chaves.filter((k) => k !== SEM).length} {rot.plural}</span>
             </div>
           )}
         </div>
@@ -491,7 +502,7 @@ export default function RelatoriosPage() {
                 <KPI rotulo="Total produzido"   valor={formatNumero(calc.totalGeral)} destaque />
                 <KPI rotulo="Média por mês"     valor={formatNumero(calc.mediaMensal)} />
                 <KPI rotulo="Produtos ativos"   valor={String(calc.produtos.length)} />
-                <KPI rotulo="Supervisores"      valor={String(calc.chaves.filter((k) => k !== SEM).length)} />
+                <KPI rotulo={rot.Plural}      valor={String(calc.chaves.filter((k) => k !== SEM).length)} />
                 <KPI rotulo="Meses analisados"  valor={String(mesesSel.length)} />
                 <KPI rotulo="Melhor mês"
                   valor={calc.melhorMesIdx >= 0
@@ -523,8 +534,8 @@ export default function RelatoriosPage() {
               </Secao>
             )}
 
-            {/* ── Por supervisor ── */}
-            <Secao num={secNum()} titulo="Produção por supervisor">
+            {/* ── Por supervisor / grupo ── */}
+            <Secao num={secNum()} titulo={`Produção por ${rot.singular}`}>
               <div className="flex gap-8 items-start print-avoid">
                 <DonutSupervisores chaves={calc.chaves} totalPorSup={calc.totalPorSup} totalGeral={calc.totalGeral} corSup={corSup} />
                 <div className="flex-1 min-w-0">
@@ -542,8 +553,8 @@ export default function RelatoriosPage() {
             )}
 
             {mostrarMeses && (
-              <Secao num={secNum()} titulo="Supervisor mês a mês">
-                <p className="text-xs text-slate-400 -mt-2 mb-3">Produção mensal por supervisor e variação do último mês em relação ao anterior.</p>
+              <Secao num={secNum()} titulo={`${rot.Singular} mês a mês`}>
+                <p className="text-xs text-slate-400 -mt-2 mb-3">Produção mensal por {rot.singular} e variação do último mês em relação ao anterior.</p>
                 <MatrizMeses linhasChave={calc.chaves} rotulo={nomeSup} cor={corSup}
                   destaqueVermelho={(k) => k === SEM}
                   valor={(k, idx) => calc.porMes[idx].porSup.get(k) ?? 0}
@@ -554,7 +565,7 @@ export default function RelatoriosPage() {
             )}
 
             {mostrarMeses && (
-              <Secao num={secNum()} titulo="Evolução de cada supervisor">
+              <Secao num={secNum()} titulo={`Evolução de cada ${rot.singular}`}>
                 <EvolucaoSupervisores chaves={calc.chaves} porMes={calc.porMes} nomeSup={nomeSup} corSup={corSup} anosMultiplos={anosMultiplos} />
               </Secao>
             )}
@@ -583,7 +594,7 @@ export default function RelatoriosPage() {
 
                   <select value={filtroSupProd} onChange={(e) => setFiltroSupProd(e.target.value)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 bg-white outline-none focus:border-brand-500">
-                    <option value="todos">Todos os supervisores</option>
+                    <option value="todos">{rot.todos}</option>
                     {calc.chaves.map((k) => (
                       <option key={k} value={k}>{nomeSup(k)}</option>
                     ))}
@@ -962,12 +973,13 @@ function TabelaSupervisor({ chaves, totalPorSup, totalGeral, nomeSup, corSup, po
   nomeSup: (k: string) => string; corSup: (k: string) => string;
   porMes?: { info: MesInfo; porSup: Map<string, number>; total: number }[];
 }) {
+  const rot = useRot();
   const temTend = porMes && porMes.length >= 2;
   return (
     <table className="w-full text-sm">
       <thead>
         <tr className="border-b-2 border-slate-200">
-          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">{rot.Singular}</th>
           <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Total</th>
           <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-20">Part.</th>
           <th className="py-2 w-32" />
@@ -1013,6 +1025,7 @@ function TabelaSupervisor({ chaves, totalPorSup, totalGeral, nomeSup, corSup, po
 function TabelaTopProdutos({ itens, nomeSup, corSup, totalGeral }: {
   itens: LinhaProduto[]; nomeSup: (k: string) => string; corSup: (k: string) => string; totalGeral: number;
 }) {
+  const rot = useRot();
   const maxProd = Math.max(...itens.map((i) => i.total), 1);
   return (
     <table className="w-full text-sm">
@@ -1020,7 +1033,7 @@ function TabelaTopProdutos({ itens, nomeSup, corSup, totalGeral }: {
         <tr className="border-b-2 border-slate-200">
           <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-8">#</th>
           <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Produto</th>
-          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+          <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">{rot.Singular}</th>
           <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-28">Produção</th>
           <th className="py-2 text-right text-xs uppercase tracking-wider text-slate-400 font-semibold w-16">Part.</th>
           <th className="py-2 w-28" />
@@ -1063,6 +1076,7 @@ function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corS
   nomeSup: (k: string) => string; corSup: (k: string) => string; anosMultiplos: boolean;
   interativo?: boolean;
 }) {
+  const rot = useRot();
   const [expandido, setExpandido] = useState<string | null>(null);
   const termo = busca.trim().toLowerCase();
   const lista = termo ? produtos.filter((p) => `${p.cod} ${p.produto}`.toLowerCase().includes(termo)) : produtos;
@@ -1078,7 +1092,7 @@ function TabelaProdutos({ produtos, busca, mesesSel, mostrarMeses, nomeSup, corS
             {interativo && mostrarMeses && <th className="py-2 w-6" />}
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold w-14">Cód.</th>
             <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Produto</th>
-            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">{rot.Singular}</th>
             {mostrarColunasMeses && mesesSel.map((m) => (
               <th key={m.comp} className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-400 font-semibold">
                 {nomeMesAbrev(m.mes)}{anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}
@@ -1144,6 +1158,7 @@ function MatrizMeses({ linhasChave, rotulo, cor, destaqueVermelho, valor, totalL
   totalLinha: (k: string) => number; mesesSel: MesInfo[]; porMesTotal: number[];
   totalGeral: number; anosMultiplos: boolean; mostrarVariacao?: boolean;
 }) {
+  const rot = useRot();
   const ult = mesesSel.length - 1;
   const temVar = mostrarVariacao && mesesSel.length >= 2;
   return (
@@ -1151,7 +1166,7 @@ function MatrizMeses({ linhasChave, rotulo, cor, destaqueVermelho, valor, totalL
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b-2 border-slate-200">
-            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">Supervisor</th>
+            <th className="py-2 text-left text-xs uppercase tracking-wider text-slate-400 font-semibold">{rot.Singular}</th>
             {mesesSel.map((m) => (
               <th key={m.comp} className="py-2 text-right px-2 text-xs uppercase tracking-wider text-slate-400 font-semibold">
                 {nomeMesAbrev(m.mes)}{anosMultiplos ? `/${String(m.ano).slice(-2)}` : ""}

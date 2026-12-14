@@ -1,4 +1,4 @@
-// GET  /api/config  -> lê ./dados/config.json (supervisores + mapa)
+// GET  /api/config  -> lê ./dados/config.json (supervisores, grupos e seus mapas)
 // POST /api/config  -> grava ./dados/config.json
 import { NextResponse } from "next/server";
 import { lerConfig, gravarConfig, type ConfigApp } from "@/lib/server/configFile";
@@ -16,6 +16,9 @@ export async function POST(req: Request) {
     gravarConfig({
       supervisores: body.supervisores ?? [],
       mapa: body.mapa ?? {},
+      // ausentes (aba antiga do navegador) = preservar o que já está no arquivo
+      grupos: body.grupos,
+      mapaGrupos: body.mapaGrupos,
     });
     return NextResponse.json({ ok: true });
   } catch (e: any) {

@@ -5,16 +5,23 @@
 // Local: ./dados/config.json (ou a pasta indicada por CONFIG_DIR).
 import fs from "node:fs";
 import path from "node:path";
-import type { MapaFamilias, MapaSupervisores, Supervisor } from "@/lib/types";
+import type { Grupo, MapaFamilias, MapaGrupos, MapaSupervisores, Supervisor } from "@/lib/types";
 
 export interface ConfigApp {
   supervisores: Supervisor[];
   mapa: MapaSupervisores;
+  /** Grupos de produtos (independentes dos supervisores). */
+  grupos?: Grupo[];
+  /** Mapa COD -> id do grupo. */
+  mapaGrupos?: MapaGrupos;
   /** Cadastro de famílias por produto (read-only no app; vem do gerador). */
   familias?: MapaFamilias;
 }
 
-const PADRAO: ConfigApp = { supervisores: [], mapa: {} };
+const PADRAO: ConfigApp = { supervisores: [], mapa: {}, grupos: [], mapaGrupos: {} };
+
+const ehObjeto = (v: unknown): v is Record<string, string> =>
+  Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 export function getConfigDir(): string {
   return process.env.CONFIG_DIR
@@ -30,9 +37,17 @@ export function lerConfig(): ConfigApp {
   try {
     const raw = fs.readFileSync(getConfigPath(), "utf-8");
     const obj = JSON.parse(raw);
+    const supervisores: Supervisor[] = Array.isArray(obj.supervisores) ? obj.supervisores : [];
+    const mapa: MapaSupervisores = ehObjeto(obj.mapa) ? obj.mapa : {};
+    // Migração: config de antes dos grupos (sem a chave "grupos") — os supervisores
+    // vinham sendo usados como grupos, então os grupos nascem como cópia deles
+    // (mesmos ids, nomes, cores e produtos). Vale até a primeira gravação.
+    const semGrupos = !Array.isArray(obj.grupos);
     return {
-      supervisores: Array.isArray(obj.supervisores) ? obj.supervisores : [],
-      mapa: obj.mapa && typeof obj.mapa === "object" ? obj.mapa : {},
+      supervisores,
+      mapa,
+      grupos: semGrupos ? supervisores.map((s) => ({ ...s })) : obj.grupos,
+      mapaGrupos: semGrupos ? { ...mapa } : ehObjeto(obj.mapaGrupos) ? obj.mapaGrupos : {},
       familias:
         obj.familias && typeof obj.familias === "object"
           ? obj.familias
@@ -46,15 +61,19 @@ export function lerConfig(): ConfigApp {
 export function gravarConfig(cfg: ConfigApp): void {
   const dir = getConfigDir();
   fs.mkdirSync(dir, { recursive: true });
-  // O app só grava supervisores + mapa. As famílias são dado de cadastro
-  // (do gerador) e são preservadas do arquivo atual quando não vierem no cfg.
+  // O app grava supervisores, grupos e os dois mapas. O que não vier no cfg é
+  // preservado do arquivo atual: as famílias (cadastro do gerador) e, se uma aba
+  // antiga do navegador mandar só supervisores + mapa, os grupos.
+  const atual = lerConfig();
   const familias =
     cfg.familias && typeof cfg.familias === "object"
       ? cfg.familias
-      : lerConfig().familias;
+      : atual.familias;
   const limpo: ConfigApp = {
     supervisores: Array.isArray(cfg.supervisores) ? cfg.supervisores : [],
-    mapa: cfg.mapa && typeof cfg.mapa === "object" ? cfg.mapa : {},
+    mapa: ehObjeto(cfg.mapa) ? cfg.mapa : {},
+    grupos: Array.isArray(cfg.grupos) ? cfg.grupos : atual.grupos ?? [],
+    mapaGrupos: ehObjeto(cfg.mapaGrupos) ? cfg.mapaGrupos : atual.mapaGrupos ?? {},
   };
   if (familias && Object.keys(familias).length > 0) limpo.familias = familias;
   fs.writeFileSync(getConfigPath(), JSON.stringify(limpo, null, 2), "utf-8");

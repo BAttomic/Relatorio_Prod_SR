@@ -53,6 +53,20 @@ export interface Supervisor {
 /** Mapa COD -> id do supervisor. */
 export type MapaSupervisores = Record<string, string>;
 
+/** Grupo de produtos criado pelo usuário (ex.: "Torquês"). Só nome + cor, como o supervisor. */
+export interface Grupo {
+  id: string;
+  nome: string;
+  /** Cor (hex) usada nos gráficos/badges. */
+  cor: string;
+}
+
+/** Mapa COD -> id do grupo. Independente do mapa de supervisores. */
+export type MapaGrupos = Record<string, string>;
+
+/** Dimensão usada para agrupar os relatórios e a apresentação. */
+export type VerPor = "supervisor" | "grupo";
+
 /** Mapa COD -> nome da família/categoria do produto (ex.: "Flanges"). */
 export type MapaFamilias = Record<string, string>;
 
