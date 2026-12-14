@@ -5,8 +5,6 @@
 // - FONTE DE DADOS: pasta de relatórios, lida/parseada pelo servidor (/api/dados).
 // - CONFIG (supervisores, grupos e os mapas produto->supervisor e produto->grupo):
 //   arquivo dados/config.json via /api/config (GET/POST). Persiste no disco.
-// - VER POR: dimensão usada nos Relatórios e na Apresentação (supervisor ou
-//   grupo). Preferência do navegador (localStorage).
 // ============================================================================
 
 import {
@@ -25,22 +23,13 @@ import type {
   MapaSupervisores,
   RelatorioImportado,
   Supervisor,
-  VerPor,
 } from "@/lib/types";
 import { CORES_PADRAO, gerarId } from "@/lib/format";
-import { ROTULOS, type Rotulos } from "@/lib/verPor";
 
 export interface ProdutoConhecido {
   cod: string;
   produto: string;
   totalAcumulado: number;
-}
-
-/** Cadastro + mapa da dimensão escolhida em "Ver por". */
-export interface Dimensao {
-  lista: Array<Supervisor | Grupo>;
-  mapa: Record<string, string>;
-  rot: Rotulos;
 }
 
 interface Config {
@@ -82,17 +71,11 @@ interface StoreCtx {
   setGrupoDoProduto: (cod: string, grupoId: string | null) => void;
   setGrupoEmLote: (cods: string[], grupoId: string | null) => void;
 
-  verPor: VerPor;
-  setVerPor: (v: VerPor) => void;
-  dimensao: Dimensao;
-
   recarregarDados: () => Promise<void>;
   supervisorDoProduto: (cod: string) => Supervisor | null;
 }
 
 const Ctx = createContext<StoreCtx | null>(null);
-
-const CHAVE_VER_POR = "sr_ver_por";
 
 function chaveData(periodoDe: string): number {
   const m = periodoDe.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
@@ -133,16 +116,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const filaRef = useRef<Promise<void>>(Promise.resolve());
   const [familias, setFamilias] = useState<MapaFamilias>({});
   const [relatorios, setRelatorios] = useState<RelatorioImportado[]>([]);
-
-  // "Ver por": começa em supervisor (igual no servidor) e ajusta após montar.
-  const [verPor, setVerPorState] = useState<VerPor>("supervisor");
-  useEffect(() => {
-    if (localStorage.getItem(CHAVE_VER_POR) === "grupo") setVerPorState("grupo");
-  }, []);
-  const setVerPor = useCallback((v: VerPor) => {
-    setVerPorState(v);
-    localStorage.setItem(CHAVE_VER_POR, v);
-  }, []);
 
   async function recarregarDados() {
     const dados = await fetch("/api/dados").then((r) => r.json());
@@ -324,14 +297,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [mapa, supervisores]
   );
 
-  const dimensao = useMemo<Dimensao>(
-    () =>
-      verPor === "grupo"
-        ? { lista: grupos, mapa: mapaGrupos, rot: ROTULOS.grupo }
-        : { lista: supervisores, mapa, rot: ROTULOS.supervisor },
-    [verPor, grupos, mapaGrupos, supervisores, mapa]
-  );
-
   const value: StoreCtx = {
     carregado,
     salvando,
@@ -357,9 +322,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     removeGrupo,
     setGrupoDoProduto,
     setGrupoEmLote,
-    verPor,
-    setVerPor,
-    dimensao,
     recarregarDados,
     supervisorDoProduto,
   };

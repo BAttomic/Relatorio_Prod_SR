@@ -3,7 +3,7 @@
 // ============================================================================
 // MODO APRESENTAÇÃO — deck em tela cheia, tema "boardroom" escuro.
 // Monta slides a partir dos mesmos dados dos Relatórios e oferece três telas de
-// comparação (períodos, produtos e supervisores — ou grupos, conforme o "Ver por").
+// comparação (períodos, produtos, grupos e supervisores).
 // Navegação manual (setas/clique)
 // + auto-play opcional. Botões na tela e atalhos de teclado.
 // ============================================================================
@@ -11,15 +11,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/components/Store";
-import { VerPorToggle } from "@/components/VerPorToggle";
+import { criarDimensao, type Dimensao, type Rotulos } from "@/lib/dimensoes";
 import { formatNumero, formatPercent } from "@/lib/format";
 import { nomeMes, nomeMesAbrev, competenciaPorExtenso } from "@/lib/competencia";
-import type { RelatorioImportado, Supervisor } from "@/lib/types";
+import type { RelatorioImportado } from "@/lib/types";
 
 const SEM = "__sem__";
-
-/** Rótulos da dimensão escolhida em "Ver por" (supervisor ou grupo). */
-const useRot = () => useStore().dimensao.rot;
 
 // ─── Tooltip estilizado compartilhado (hover de pontos/barras) ───
 interface TipLinha { k?: string; v: string; cor?: string }
@@ -245,14 +242,6 @@ function serieStats(vals: number[]) {
   return { media: Math.round(media), slope, forecast, mediaMovel };
 }
 
-/** Produção de um mês, filtrada por supervisor ("todos" = total geral). */
-function valorMes(mi: MesInfo, sup: string, mapa: Record<string, string>): number {
-  if (sup === "todos") return mi.rel.itens.reduce((s, i) => s + i.producao, 0);
-  let s = 0;
-  for (const it of mi.rel.itens) if ((mapa[it.cod] ?? SEM) === sup) s += it.producao;
-  return s;
-}
-
 /** Agrupa os meses disponíveis em períodos (mês, semestre ou ano). */
 function buildPeriodos(meses: MesInfo[], unidade: Unidade): Periodo[] {
   const grupos = new Map<string, Periodo>();
@@ -316,10 +305,12 @@ const Ico = {
 
 export default function ApresentacaoPage() {
   const router = useRouter();
-  const { relatorios, carregado, verPor, dimensao } = useStore();
-  // "supervisores"/"mapa" = cadastro e mapa da dimensão escolhida em "Ver por"
-  // (supervisor ou grupo); os slides não precisam saber qual é.
-  const { lista: supervisores, mapa, rot } = dimensao;
+  const { relatorios, supervisores, mapa, grupos, mapaGrupos, carregado } = useStore();
+  // Dimensões mostradas lado a lado: grupo e supervisor (só as que têm cadastro).
+  const dims = useMemo<Dimensao[]>(() => [
+    ...(grupos.length > 0 ? [criarDimensao("grupo", grupos, mapaGrupos, "#f87171")] : []),
+    ...(supervisores.length > 0 ? [criarDimensao("supervisor", supervisores, mapa, "#f87171")] : []),
+  ], [grupos, mapaGrupos, supervisores, mapa]);
 
   const mesesDisponiveis = useMemo<MesInfo[]>(() => {
     const arr: MesInfo[] = [];
@@ -337,9 +328,8 @@ export default function ApresentacaoPage() {
   const [mesesA, setMesesA] = useState<Set<string>>(new Set());
   const [compararOn, setCompararOn] = useState<boolean>(false);
   const [mesesB, setMesesB] = useState<Set<string>>(new Set());
-  const [cmpSup, setCmpSup] = useState<string>("todos");
-  // Trocar "Ver por" muda o cadastro: o filtro antigo não vale mais.
-  useEffect(() => { setCmpSup("todos"); }, [verPor]);
+  // Filtros do "Período vs período" (id da dimensão -> chave; ausente = todos).
+  const [cmpFiltros, setCmpFiltros] = useState<Record<string, string>>({});
   const [familiaSel, setFamiliaSel] = useState<string>("");
 
   // inicializa A = todo o histórico; B = penúltimo trimestre disponível
@@ -361,12 +351,16 @@ export default function ApresentacaoPage() {
   const stats = useMemo(() => computeStats(mesesSel, mapa), [mesesSel, mapa]);
   const anosMultiplos = useMemo(() => new Set(mesesSel.map((m) => m.ano)).size > 1, [mesesSel]);
 
-  const nomeSup = useCallback((k: string) => k === SEM ? rot.sem : supervisores.find((s) => s.id === k)?.nome ?? "—", [supervisores, rot]);
-  const corSup = useCallback((k: string) => k === SEM ? "#f87171" : supervisores.find((s) => s.id === k)?.cor ?? "#94a3b8", [supervisores]);
   const podeComparar = compararOn && mesesSel.length > 0 && mesesBSel.length > 0;
   // Stats do Período B (só quando comparando) — usados nos slides em modo A vs B.
   const statsB = useMemo(() => (podeComparar ? computeStats(mesesBSel, mapa) : null), [podeComparar, mesesBSel, mapa]);
   const anosMultiplosB = useMemo(() => new Set(mesesBSel.map((m) => m.ano)).size > 1, [mesesBSel]);
+  // Stats de cada dimensão (grupo, supervisor) nos períodos A e B.
+  const visoes = useMemo(() => dims.map((d) => ({
+    d,
+    stats: computeStats(mesesSel, d.mapa),
+    statsB: podeComparar ? computeStats(mesesBSel, d.mapa) : null,
+  })), [dims, mesesSel, mesesBSel, podeComparar]);
 
   // ── deck ── (kicker/titulo ficam no header FIXO; full = slide sem header padrão)
   type SlideDef = { id: string; kicker?: string; titulo?: string; full?: boolean; render: () => React.ReactNode };
@@ -376,14 +370,19 @@ export default function ApresentacaoPage() {
     const cmp = podeComparar && statsB ? { statsB, anosMultiplosB, lblA: periodoTexto(mesesSel), lblB: periodoTexto(mesesBSel) } : undefined;
     const kCmp = cmp ? " · A vs B" : "";
     if (mesesSel.length >= 2) arr.push({ id: "evolucao", kicker: "Linha do tempo · análise" + kCmp, titulo: cmp ? "Evolução · A vs B" : "Evolução e tendência", render: () => cmp ? <SlideEvolucaoCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} /> : <SlideEvolucao stats={stats} anosMultiplos={anosMultiplos} /> });
-    if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} nomeSup={nomeSup} /> });
-    if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking" + kCmp, titulo: cmp ? "Top produtos · A vs B" : "Ranking de produtos", render: () => cmp ? <SlideRankingCmp stats={stats} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideRanking stats={stats} nomeSup={nomeSup} corSup={corSup} /> });
+    if (mesesSel.length >= 3) arr.push({ id: "diagnostico", kicker: "Leitura analítica", titulo: "Diagnóstico do período", render: () => <SlideDiagnostico stats={stats} mesesSel={mesesSel} visoes={visoes} /> });
+    if (stats.produtos.length > 0) arr.push({ id: "ranking", kicker: "Ranking" + kCmp, titulo: cmp ? "Top produtos · A vs B" : "Ranking de produtos", render: () => cmp ? <SlideRankingCmp stats={stats} cmp={cmp} dims={dims} /> : <SlideRanking stats={stats} dims={dims} /> });
     if (stats.produtos.length >= 2) arr.push({ id: "familia", kicker: "Composição · agrupamento" + kCmp, titulo: cmp ? "Famílias · A vs B" : "Análise por família", render: () => cmp ? <SlideFamiliasCmp stats={stats} cmp={cmp} sel={familiaSel} setSel={setFamiliaSel} /> : <SlideFamilias stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} sel={familiaSel} setSel={setFamiliaSel} /> });
-    if (stats.chaves.length > 0) arr.push({ id: "supervisores", kicker: `${rot.Plural} · participação e evolução` + kCmp, titulo: cmp ? `${rot.Plural} · A vs B` : rot.Plural, render: () => cmp ? <SlideSupervisoresCmp stats={stats} anosMultiplos={anosMultiplos} cmp={cmp} nomeSup={nomeSup} corSup={corSup} /> : <SlideSupervisores stats={stats} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={nomeSup} corSup={corSup} /> });
-    if (podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo mesesA={mesesSel} mesesB={mesesBSel} mapa={mapa} supervisores={supervisores} sup={cmpSup} setSup={setCmpSup} nomeSup={nomeSup} corSup={corSup} /> });
+    // Um slide por dimensão: Grupos, depois Supervisores.
+    for (const { d, stats: sd, statsB: sdB } of visoes) {
+      if (sd.chaves.length === 0) continue;
+      const cmpD = cmp && sdB ? { ...cmp, statsB: sdB } : undefined;
+      arr.push({ id: d.id, kicker: `${d.rot.Plural} · participação e evolução` + kCmp, titulo: cmpD ? `${d.rot.Plural} · A vs B` : d.rot.Plural, render: () => cmpD ? <SlideSupervisoresCmp stats={sd} anosMultiplos={anosMultiplos} cmp={cmpD} rot={d.rot} nomeSup={d.nome} corSup={d.cor} /> : <SlideSupervisores stats={sd} mesesSel={mesesSel} anosMultiplos={anosMultiplos} nomeSup={d.nome} corSup={d.cor} /> });
+    }
+    if (podeComparar) arr.push({ id: "cmp-periodo", kicker: "Comparativo · A vs B", titulo: "Período vs período", render: () => <SlideCmpPeriodo mesesA={mesesSel} mesesB={mesesBSel} dims={dims} filtros={cmpFiltros} setFiltros={setCmpFiltros} /> });
     arr.push({ id: "fim", full: true, render: () => <SlideFim stats={stats} mesesSel={mesesSel} /> });
     return arr;
-  }, [stats, statsB, anosMultiplosB, mesesSel, mesesBSel, mesesDisponiveis, anosMultiplos, nomeSup, corSup, mapa, supervisores, rot, mesesA, mesesB, compararOn, podeComparar, cmpSup, familiaSel]);
+  }, [stats, statsB, anosMultiplosB, mesesSel, mesesBSel, mesesDisponiveis, anosMultiplos, dims, visoes, mesesA, mesesB, compararOn, podeComparar, cmpFiltros, familiaSel]);
 
   const [idx, setIdx] = useState(0);
   const total = slides.length;
@@ -460,7 +459,6 @@ export default function ApresentacaoPage() {
           <span className="text-xs font-semibold uppercase tracking-[0.25em] text-slate-400">Relatório de Produção</span>
         </div>
         <div className="flex items-center gap-4">
-          <div className="opacity-60 hover:opacity-100 transition-opacity"><VerPorToggle escuro /></div>
           <span className="text-sm tabular-nums text-slate-400 font-semibold">{clampedIdx + 1} <span className="text-slate-600">/ {total}</span></span>
           <button onClick={sair} title="Sair (Esc)" className="aprez-ctrl w-9 h-9 opacity-40 hover:opacity-100">{Ico.close}</button>
         </div>
@@ -650,10 +648,9 @@ function Gauge({ frac, cor }: { frac: number; cor: string }) {
 const INS_COR: Record<string, string> = { verde: "#34d399", vermelho: "#f87171", amarelo: "#fbbf24", azul: "#599cff", roxo: "#a78bfa" };
 
 /* ─── Slide: Diagnóstico (leitura analítica) ─── */
-function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel: MesInfo[]; nomeSup: (k: string) => string }) {
+function SlideDiagnostico({ stats, mesesSel, visoes }: { stats: Stats; mesesSel: MesInfo[]; visoes: { d: Dimensao; stats: Stats }[] }) {
   const slopeMes = Math.round(stats.slope);
   const melhor = stats.melhorMesIdx >= 0 ? mesesSel[stats.melhorMesIdx] : null;
-  const lider = stats.chaves.find((k) => k !== SEM);
   const ins: { cor: string; texto: React.ReactNode }[] = [];
 
   ins.push({ cor: "azul", texto: <>Produção média de <b className="text-white">{formatNumero(stats.mediaMensal)}</b> peças/mês ao longo de <b className="text-white">{stats.porMes.length}</b> {stats.porMes.length === 1 ? "mês" : "meses"} (média móvel 3m em <b className="text-white">{formatNumero(stats.mediaMovel[stats.mediaMovel.length - 1] ?? 0)}</b>).</> });
@@ -664,7 +661,10 @@ function SlideDiagnostico({ stats, mesesSel, nomeSup }: { stats: Stats; mesesSel
   ins.push({ cor: "amarelo", texto: <>Consistência <b className="text-white">{rotuloCV(stats.cv)}</b> — CV de {formatPercent(stats.cv)} (desvio de {formatNumero(Math.round(stats.desvio))} peças/mês).</> });
   ins.push({ cor: "azul", texto: <>Concentração: <b className="text-white">{stats.paretoCount}</b> produto{stats.paretoCount !== 1 ? "s" : ""} respondem por 80% do volume (Pareto).</> });
   if (melhor) ins.push({ cor: "roxo", texto: <>Pico de produção em <b className="text-white">{capitalizar(nomeMes(melhor.mes))}</b>: <b className="text-white">{formatNumero(stats.pico)}</b> peças.</> });
-  if (lider) ins.push({ cor: "azul", texto: <><b className="text-white">{nomeSup(lider)}</b> concentra {formatPercent((stats.totalPorSup.get(lider) ?? 0) / Math.max(stats.totalGeral, 1))} da produção.</> });
+  for (const { d, stats: sd } of visoes) {
+    const lider = sd.chaves.find((k) => k !== SEM);
+    if (lider) ins.push({ cor: "azul", texto: <><b className="text-white">{d.nome(lider)}</b> concentra {formatPercent((sd.totalPorSup.get(lider) ?? 0) / Math.max(sd.totalGeral, 1))} da produção entre os {d.rot.plural}.</> });
+  }
 
   const consistencia = Math.max(0, 1 - stats.cv);
   const corCV = stats.cv < 0.2 ? "#34d399" : stats.cv < 0.35 ? "#fbbf24" : "#f87171";
@@ -1181,8 +1181,7 @@ function SlideFamiliasCmp({ stats, cmp, sel, setSel }: { stats: Stats; cmp: NonN
   );
 }
 
-function SlideSupervisoresCmp({ stats, anosMultiplos, cmp, nomeSup, corSup }: { stats: Stats; anosMultiplos: boolean; cmp: NonNullable<CmpProp>; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
-  const rot = useRot();
+function SlideSupervisoresCmp({ stats, anosMultiplos, cmp, rot, nomeSup, corSup }: { stats: Stats; anosMultiplos: boolean; cmp: NonNullable<CmpProp>; rot: Rotulos; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
   return (
     <div className="h-full flex flex-col">
       <p className="text-slate-400 text-sm mb-3 shrink-0">Participação de cada {rot.singular} por período — compare quanto cada um representou em A e B.</p>
@@ -1194,8 +1193,7 @@ function SlideSupervisoresCmp({ stats, anosMultiplos, cmp, nomeSup, corSup }: { 
   );
 }
 
-function SlideRankingCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: NonNullable<CmpProp>; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
-  const rot = useRot();
+function SlideRankingCmp({ stats, cmp, dims }: { stats: Stats; cmp: NonNullable<CmpProp>; dims: Dimensao[] }) {
   const grown = useGrow();
   const { show, hide } = useTip();
   const lista = stats.produtos;
@@ -1216,7 +1214,7 @@ function SlideRankingCmp({ stats, cmp, nomeSup, corSup }: { stats: Stats; cmp: N
           const d = b > 0 && p.total > 0 ? (b - p.total) / p.total : null;
           return (
             <div key={p.cod} className="aprez-in flex items-center gap-3 shrink-0" style={{ animationDelay: `${0.06 + Math.min(i, 12) * 0.04}s`, cursor: "pointer" }}
-              onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Período A", v: `${formatNumero(p.total)} pç`, cor: "#599cff" }, { k: "Período B", v: `${formatNumero(b)} pç`, cor: "#34d399" }, ...(d !== null ? [{ k: "B vs A", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : []), { k: rot.Singular, v: nomeSup(p.supKey), cor: corSup(p.supKey) }] }, e.clientX, e.clientY)}
+              onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Período A", v: `${formatNumero(p.total)} pç`, cor: "#599cff" }, { k: "Período B", v: `${formatNumero(b)} pç`, cor: "#34d399" }, ...(d !== null ? [{ k: "B vs A", v: `${d >= 0 ? "▲" : "▼"} ${formatPercent(Math.abs(d))}`, cor: d >= 0 ? "#34d399" : "#f87171" }] : []), ...linhasDims(dims, p.cod)] }, e.clientX, e.clientY)}
               onMouseLeave={hide}>
               <div className={`w-7 text-right text-xl font-black tabular-nums ${i === 0 ? "text-amber-400" : "text-slate-600"}`}>{i + 1}</div>
               <div className="flex-1 min-w-0">
@@ -1382,8 +1380,7 @@ function SlideEvolucao({ stats, anosMultiplos }: { stats: Stats; anosMultiplos: 
 }
 
 /* ─── Slide: Ranking de produtos ─── */
-function SlideRanking({ stats, nomeSup, corSup }: { stats: Stats; nomeSup: (k: string) => string; corSup: (k: string) => string }) {
-  const rot = useRot();
+function SlideRanking({ stats, dims }: { stats: Stats; dims: Dimensao[] }) {
   const grown = useGrow();
   const { show, hide } = useTip();
   const lista = stats.produtos;
@@ -1393,7 +1390,7 @@ function SlideRanking({ stats, nomeSup, corSup }: { stats: Stats; nomeSup: (k: s
       <div className="flex-1 min-h-0 overflow-y-auto aprez-scroll pr-1 flex flex-col gap-2.5">
         {lista.map((p, i) => (
           <div key={p.cod} className="aprez-in flex items-center gap-4 shrink-0" style={{ animationDelay: `${0.08 + Math.min(i, 12) * 0.04}s`, cursor: "pointer" }}
-            onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Produção", v: `${formatNumero(p.total)} pç`, cor: corSup(p.supKey) }, { k: "Do total", v: formatPercent(p.total / Math.max(stats.totalGeral, 1)) }, { k: rot.Singular, v: nomeSup(p.supKey), cor: corSup(p.supKey) }] }, e.clientX, e.clientY)}
+            onMouseMove={(e) => show({ titulo: `${i + 1}º · ${p.produto}`, linhas: [{ k: "Produção", v: `${formatNumero(p.total)} pç`, cor: "#599cff" }, { k: "Do total", v: formatPercent(p.total / Math.max(stats.totalGeral, 1)) }, ...linhasDims(dims, p.cod)] }, e.clientX, e.clientY)}
             onMouseLeave={hide}>
             <div className={`w-9 text-right text-2xl font-black tabular-nums ${i === 0 ? "text-amber-400" : "text-slate-600"}`}>{i + 1}</div>
             <div className="flex-1 min-w-0">
@@ -1408,9 +1405,16 @@ function SlideRanking({ stats, nomeSup, corSup }: { stats: Stats; nomeSup: (k: s
                 <div className="aprez-grow h-full rounded-full" style={{ width: grown ? `${(p.total / maxProd) * 100}%` : "0%", background: i === 0 ? "linear-gradient(90deg,#fbbf24,#f59e0b)" : "linear-gradient(90deg,#599cff,#1f59e0)" }} />
               </div>
             </div>
-            <div className="hidden lg:flex items-center gap-1.5 w-44 shrink-0">
-              <span className="w-2 h-2 rounded-full" style={{ background: corSup(p.supKey) }} />
-              <span className="text-sm text-slate-400 truncate">{nomeSup(p.supKey)}</span>
+            <div className="hidden lg:flex flex-col gap-0.5 w-44 shrink-0">
+              {dims.map((d) => {
+                const k = d.chave(p.cod);
+                return (
+                  <span key={d.id} className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: d.cor(k) }} />
+                    <span className="text-sm text-slate-400 truncate">{d.nome(k)}</span>
+                  </span>
+                );
+              })}
             </div>
           </div>
         ))}
@@ -1613,20 +1617,38 @@ function GroupedBars({ rotulos, serieA, serieB, grown, corA = "#599cff", corB = 
   );
 }
 
-/* ─── Slide: Comparar períodos A vs B (conjuntos de meses, filtrável por supervisor ou grupo) ─── */
-function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nomeSup, corSup }: {
-  mesesA: MesInfo[]; mesesB: MesInfo[]; mapa: Record<string, string>; supervisores: Supervisor[];
-  sup: string; setSup: (s: string) => void; nomeSup: (k: string) => string; corSup: (k: string) => string;
+/** Linhas de tooltip com o grupo e o supervisor de um produto. */
+function linhasDims(dims: Dimensao[], cod: string): TipLinha[] {
+  return dims.map((d) => { const k = d.chave(cod); return { k: d.rot.Singular, v: d.nome(k), cor: d.cor(k) }; });
+}
+
+/* ─── Slide: Comparar períodos A vs B (conjuntos de meses, filtrável por grupo e por supervisor) ─── */
+function SlideCmpPeriodo({ mesesA, mesesB, dims, filtros, setFiltros }: {
+  mesesA: MesInfo[]; mesesB: MesInfo[]; dims: Dimensao[];
+  filtros: Record<string, string>; setFiltros: (f: Record<string, string>) => void;
 }) {
-  const rot = useRot();
   const grown = useGrow();
 
-  const chavesGlobais = useMemo(() => {
-    const tot = new Map<string, number>();
-    for (const mi of [...mesesA, ...mesesB]) for (const [k, v] of porSupDoRel(mi.rel, mapa)) tot.set(k, (tot.get(k) ?? 0) + v);
-    return Array.from(tot.keys()).filter((k) => (tot.get(k) ?? 0) > 0)
-      .sort((x, y) => (x === SEM ? 1 : y === SEM ? -1 : (tot.get(y) ?? 0) - (tot.get(x) ?? 0)));
-  }, [mesesA, mesesB, mapa]);
+  // Produtos que passam nos filtros; as barras empilham pela 1ª dimensão (grupo, se houver).
+  const ativos = dims.filter((d) => filtros[d.id] && filtros[d.id] !== "todos");
+  const passa = (cod: string) => ativos.every((d) => d.chave(cod) === filtros[d.id]);
+  const dEmp = dims[0];
+  const chaveSeg = (cod: string) => (dEmp ? dEmp.chave(cod) : "todos");
+  const corSeg = (k: string) => (dEmp ? dEmp.cor(k) : "#599cff");
+  const nomeSeg = (k: string) => (dEmp ? dEmp.nome(k) : "Produção");
+  const somaPorSeg = (meses: MesInfo[]) => {
+    const m = new Map<string, number>();
+    for (const mi of meses) for (const it of mi.rel.itens) {
+      if (!passa(it.cod)) continue;
+      const k = chaveSeg(it.cod);
+      m.set(k, (m.get(k) ?? 0) + it.producao);
+    }
+    return m;
+  };
+
+  const totGlobal = somaPorSeg([...mesesA, ...mesesB]);
+  const chavesGlobais = Array.from(totGlobal.keys()).filter((k) => (totGlobal.get(k) ?? 0) > 0)
+    .sort((x, y) => (x === SEM ? 1 : y === SEM ? -1 : (totGlobal.get(y) ?? 0) - (totGlobal.get(x) ?? 0)));
 
   // agrupamento manual de barras (1M = sem agrupar). O gráfico comporta 24 colunas sem problema.
   const nMax = Math.max(mesesA.length, mesesB.length);
@@ -1636,9 +1658,10 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
   const proxK = () => setKManual(opcoesK[(opcoesK.indexOf(k) + 1) % opcoesK.length]);
   const bucketize = (arr: MesInfo[]) => { const g: MesInfo[][] = []; for (let i = 0; i < arr.length; i += k) g.push(arr.slice(i, i + k)); return g; };
   const rotG = (g: MesInfo[]) => k === 1 ? nomeMesAbrev(g[0].mes) : `${nomeMesAbrev(g[0].mes)}–${nomeMesAbrev(g[g.length - 1].mes)}`;
-  const segOf = (grupos: MesInfo[][]) => sup !== "todos"
-    ? [{ key: sup, color: corSup(sup), valores: grupos.map((g) => g.reduce((s, mi) => s + valorMes(mi, sup, mapa), 0)) }]
-    : chavesGlobais.map((c) => ({ key: c, color: corSup(c), valores: grupos.map((g) => g.reduce((s, mi) => s + (porSupDoRel(mi.rel, mapa).get(c) ?? 0), 0)) }));
+  const segOf = (blocos: MesInfo[][]) => {
+    const somas = blocos.map(somaPorSeg);
+    return chavesGlobais.map((c) => ({ key: c, color: corSeg(c), valores: somas.map((m) => m.get(c) ?? 0) }));
+  };
 
   const gA = bucketize(mesesA), gB = bucketize(mesesB);
   const rotA = gA.map(rotG), rotB = gB.map(rotG);
@@ -1648,7 +1671,7 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
   const totalB = rotB.reduce((s, _, i) => s + totMes(segB, i), 0);
   const maxBar = Math.max(1, ...rotA.map((_, i) => totMes(segA, i)), ...rotB.map((_, i) => totMes(segB, i)));
   const delta = totalA > 0 ? (totalB - totalA) / totalA : 0;
-  const supLabel = sup === "todos" ? rot.todos : nomeSup(sup);
+  const supLabel = ativos.length > 0 ? ativos.map((d) => d.nome(filtros[d.id])).join(" · ") : "Todos os produtos";
 
   // mesmos meses (ex.: T1/25 vs T1/26) → um único gráfico de barras lado a lado
   const numA = mesesA.map((mi) => mi.mes), numB = mesesB.map((mi) => mi.mes);
@@ -1674,13 +1697,19 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
   return (
     <div className="h-full flex flex-col">
       <div className="flex flex-wrap items-center gap-3 mb-5 shrink-0">
-        <span className="text-xs uppercase tracking-widest text-slate-500">Filtrar {rot.singular}</span>
-        <select value={sup} onChange={(e) => setSup(e.target.value)}
-          className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
-          style={{ borderColor: "var(--aprez-border)" }}>
-          <option value="todos" style={{ background: "#0f1629" }}>{rot.todos}</option>
-          {supervisores.map((s) => <option key={s.id} value={s.id} style={{ background: "#0f1629" }}>{s.nome}</option>)}
-        </select>
+        {dims.map((d) => (
+          <React.Fragment key={d.id}>
+            <span className="text-xs uppercase tracking-widest text-slate-500">Filtrar {d.rot.singular}</span>
+            <select value={filtros[d.id] ?? "todos"} onChange={(e) => setFiltros({ ...filtros, [d.id]: e.target.value })}
+              className="bg-transparent border rounded-lg px-3 py-2 text-sm font-semibold text-white outline-none cursor-pointer"
+              style={{ borderColor: "var(--aprez-border)" }}>
+              <option value="todos" style={{ background: "#0f1629" }}>{d.rot.todos}</option>
+              {Array.from(new Set(Object.values(d.mapa))).map((k) => ({ k, nome: d.nome(k) }))
+                .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))
+                .map(({ k, nome }) => <option key={k} value={k} style={{ background: "#0f1629" }}>{nome}</option>)}
+            </select>
+          </React.Fragment>
+        ))}
         {opcoesK.length > 1 && (
           <button onClick={proxK} title="Agrupar barras por período (clique para alternar)"
             className="aprez-ctrl h-9 px-4 gap-2 !rounded-full text-sm font-bold" style={{ color: "#fff", borderColor: "var(--aprez-accent)" }}>
@@ -1702,7 +1731,7 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
 
       <div className="flex-1 min-h-0 flex flex-col">
         {semDados ? (
-          <div className="flex-1 flex items-center justify-center text-slate-500">Sem dados nos períodos para o {rot.singular} escolhido.</div>
+          <div className="flex-1 flex items-center justify-center text-slate-500">Sem dados nos períodos para o filtro escolhido.</div>
         ) : alinhado ? (
           <>
             <div className="rounded-2xl border p-4 md:p-6 aprez-in-scale flex-1 min-h-0 flex flex-col" style={{ background: "var(--aprez-surface)", borderColor: "var(--aprez-border)" }}>
@@ -1719,15 +1748,15 @@ function SlideCmpPeriodo({ mesesA, mesesB, mapa, supervisores, sup, setSup, nome
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 flex-1 min-h-0">
               <div className="rounded-2xl border p-5 aprez-in flex flex-col min-h-0" style={{ borderColor: "#599cff55", background: "var(--aprez-surface)" }}>
                 <div className="text-xs uppercase tracking-widest text-slate-400 mb-2 shrink-0">{lblA}</div>
-                <div className="flex-1 min-h-0"><BarrasEmpilhadas rotulos={rotA} segmentos={segA} max={maxBar} grown={grown} fitH="100%" variacao rotuloSeg={nomeSup} /></div>
+                <div className="flex-1 min-h-0"><BarrasEmpilhadas rotulos={rotA} segmentos={segA} max={maxBar} grown={grown} fitH="100%" variacao rotuloSeg={nomeSeg} /></div>
               </div>
               <div className="rounded-2xl border p-5 aprez-in flex flex-col min-h-0" style={{ borderColor: "#34d39955", background: "var(--aprez-surface)" }}>
                 <div className="text-xs uppercase tracking-widest text-slate-400 mb-2 shrink-0">{lblB}</div>
-                <div className="flex-1 min-h-0"><BarrasEmpilhadas rotulos={rotB} segmentos={segB} max={maxBar} grown={grown} fitH="100%" variacao rotuloSeg={nomeSup} /></div>
+                <div className="flex-1 min-h-0"><BarrasEmpilhadas rotulos={rotB} segmentos={segB} max={maxBar} grown={grown} fitH="100%" variacao rotuloSeg={nomeSeg} /></div>
               </div>
             </div>
-            {sup === "todos" && chavesGlobais.length > 0 && (
-              <div className="mt-4 aprez-in-fade shrink-0"><LegendaSup chaves={chavesGlobais} nomeSup={nomeSup} corSup={corSup} /></div>
+            {dEmp && chavesGlobais.length > 1 && (
+              <div className="mt-4 aprez-in-fade shrink-0"><LegendaSup chaves={chavesGlobais} nomeSup={nomeSeg} corSup={corSeg} /></div>
             )}
           </>
         )}
